@@ -1,0 +1,94 @@
+import { createServer } from "http";
+import { Server } from "socket.io";
+import express from "express";
+
+import { validateSecurityEnv, env } from "./config/env";
+import { ensureAdminPasscodeSetting } from "./services/adminPasscode.service";
+import authRoutes from "./routes/auth.routes";
+import { initializeQueue } from "./services/resultQueue.service";
+import adminRoutes from "./routes/admin.routes";
+import { initializeSocket } from "./socket/socket";
+import { initializeActiveRound } from "./services/activeRound.service";
+import { startGameTimer } from "./services/gameTimer.service";
+import analyticsRoutes from "./routes/analytics.routes";
+import resultRoutes from "./routes/result.routes";
+import betRoutes from "./routes/bet.routes";
+import transferRoutes from "./routes/transfer.routes";
+import walletRoutes from "./routes/wallet.routes";
+import withdrawAgentRoutes from "./routes/withdrawAgent.routes";
+import { applySecurityMiddleware } from "./middleware/security.middleware";
+import { corsMiddleware } from "./middleware/cors.middleware";
+import { httpsEnforcementMiddleware } from "./middleware/https.middleware";
+import { requestTimeoutMiddleware } from "./middleware/timeout.middleware";
+import { sanitizeInputMiddleware } from "./middleware/sanitize.middleware";
+import { apiRateLimiter } from "./middleware/rateLimit.middleware";
+import {
+  errorHandlerMiddleware,
+  notFoundMiddleware,
+} from "./middleware/error.middleware";
+
+validateSecurityEnv();
+void ensureAdminPasscodeSetting();
+
+const app = express();
+
+if (env.trustProxy) {
+  app.set("trust proxy", 1);
+}
+
+applySecurityMiddleware(app);
+app.use(httpsEnforcementMiddleware);
+app.use(corsMiddleware);
+app.use(requestTimeoutMiddleware);
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: false, limit: "100kb" }));
+app.use(sanitizeInputMiddleware);
+app.use("/api", apiRateLimiter);
+
+const httpServer = createServer(app);
+const PORT = env.port;
+
+const io = new Server(httpServer, {
+  cors: {
+    origin: env.corsOrigins(),
+    credentials: env.corsCredentials,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+  },
+});
+
+void initializeQueue();
+initializeSocket(io);
+void initializeActiveRound();
+startGameTimer();
+
+app.use("/api/admin", adminRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/bets", betRoutes);
+app.use("/api/analytics", analyticsRoutes);
+app.use("/api/results", resultRoutes);
+app.use("/api/transfers", transferRoutes);
+app.use("/api/wallet", walletRoutes);
+app.use("/api/withdraw-agent", withdrawAgentRoutes);
+
+app.get("/", (_req, res) => {
+  res.send("Backend Running");
+});
+
+app.use(notFoundMiddleware);
+app.use(errorHandlerMiddleware);
+
+httpServer.listen(PORT, () => {
+  console.log(`Server running on ${PORT}`);
+});
+
+httpServer.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EADDRINUSE") {
+    console.error(
+      `Port ${PORT} is already in use. Stop the other process (e.g. lsof -i :${PORT}) or set PORT in .env.`
+    );
+    process.exit(1);
+  }
+
+  console.error("Server failed to start", error);
+  process.exit(1);
+});

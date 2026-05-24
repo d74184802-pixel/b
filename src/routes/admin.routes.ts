@@ -1,0 +1,48 @@
+import express from "express";
+
+import {
+  applyRiskToQueue,
+  editUpcomingResult,
+  getRiskAnalysis,
+  getSystemWallet,
+  getUpcomingResults,
+  publishUpcomingResult,
+} from "../controllers/admin.controller";
+
+import { adminMiddleware } from "../middleware/admin.middleware";
+import { adminAuditMiddleware } from "../middleware/audit.middleware";
+import { adminBetHistoryRouter } from "./history.routes";
+import {
+  getAdminTransferRules,
+  updateAdminTransferRules,
+} from "../controllers/transferRules.controller";
+import {
+  getAllUsers,
+  getAllWithdrawalRequests,
+  getUserAccountDetails,
+} from "../controllers/adminAccounts.controller";
+
+const router = express.Router();
+
+router.use(adminMiddleware, adminAuditMiddleware);
+
+router.use(adminBetHistoryRouter);
+
+router.get("/transfer-rules", getAdminTransferRules);
+router.put("/transfer-rules", updateAdminTransferRules);
+
+router.get("/users", getAllUsers);
+router.get("/users/:id", getUserAccountDetails);
+router.get("/withdrawals", getAllWithdrawalRequests);
+
+router.get("/system-wallet", getSystemWallet);
+router.get("/risk-analysis", getRiskAnalysis);
+router.post("/risk-analysis/apply", applyRiskToQueue);
+
+router.get("/upcoming-results", getUpcomingResults);
+
+router.put("/edit-result", editUpcomingResult);
+
+router.post("/publish-result", publishUpcomingResult);
+
+export default router;

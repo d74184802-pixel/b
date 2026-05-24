@@ -1,0 +1,47 @@
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const requireEnv = (key: string): string => {
+  const value = process.env[key];
+
+  if (!value?.trim()) {
+    throw new Error(`Missing required environment variable: ${key}`);
+  }
+
+  return value.trim();
+};
+
+export const env = {
+  get nodeEnv(): string {
+    return process.env.NODE_ENV ?? "development";
+  },
+  get port(): number {
+    return Number(process.env.PORT ?? 5000);
+  },
+  jwtSecret: () => requireEnv("JWT_SECRET"),
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "7d",
+  databaseUrl: () => requireEnv("DATABASE_URL"),
+  corsOrigins: (): string[] => {
+    const raw = process.env.CORS_ORIGINS ?? "http://localhost:3000";
+
+    return raw
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+  },
+  corsCredentials: process.env.CORS_CREDENTIALS === "true",
+  trustProxy: process.env.TRUST_PROXY === "1",
+  forceHttps: process.env.FORCE_HTTPS === "true",
+  requestTimeoutMs: Number(process.env.REQUEST_TIMEOUT_MS ?? 30_000),
+  isProduction: process.env.NODE_ENV === "production",
+};
+
+export const validateSecurityEnv = (): void => {
+  env.jwtSecret();
+  env.databaseUrl();
+
+  if (env.isProduction && env.jwtSecret().length < 32) {
+    throw new Error("JWT_SECRET must be at least 32 characters in production");
+  }
+};

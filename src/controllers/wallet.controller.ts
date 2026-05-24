@@ -1,0 +1,311 @@
+import { Response } from "express";
+import { Role } from "@prisma/client";
+import { z } from "zod";
+import { prisma } from "../config/prisma";
+import type { AuthRequest } from "../middleware/auth.middleware";
+import {
+  WalletOperationError,
+  debitUserBalance,
+} from "../utils/security/wallet";
+import { logAudit } from "../services/audit.service";
+
+const MIN_WITHDRAWAL_AMOUNT = 499;
+
+const transactionsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+type WalletTransactionRecord = {
+  id: string;
+  type: "deposit" | "withdrawal" | "bet" | "win" | "bonus";
+  title: string;
+  amount: number;
+  status: "completed" | "pending" | "failed";
+  createdAt: Date;
+  reference: string;
+};
+
+function mapBetStatus(status: string): WalletTransactionRecord["status"] {
+  if (status === "PENDING") {
+    return "pending";
+  }
+
+  return "completed";
+}
+
+function mapWithdrawalStatus(status: string): WalletTransactionRecord["status"] {
+  if (status === "PENDING") {
+    return "pending";
+  }
+
+  if (status === "REJECTED") {
+    return "failed";
+  }
+
+  return "completed";
+}
+
+function buildPagination(page: number, limit: number, total: number) {
+  return {
+    page,
+    limit,
+    total,
+    totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+  };
+}
+
+const createWithdrawalSchema = z.object({
+  amount: z.coerce
+    .number()
+    .min(MIN_WITHDRAWAL_AMOUNT, `Minimum withdrawal amount is ${MIN_WITHDRAWAL_AMOUNT}`),
+  withdrawalAgentId: z.string().min(1, "withdrawalAgentId is required"),
+  upiId: z.string().min(1, "upiId is required"),
+  accountHolderName: z.string().min(1, "accountHolderName is required"),
+  accountNumber: z.string().min(1, "accountNumber is required"),
+  ifscCode: z.string().min(1, "ifscCode is required"),
+  bankName: z.string().min(1, "bankName is required"),
+});
+
+export const getWithdrawAgents = async (_req: AuthRequest, res: Response) => {
+  try {
+    const agents = await prisma.user.findMany({
+      where: { role: Role.WITHDRAW_AGENT },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    });
+
+    return res.json(agents);
+  } catch {
+    return res.status(500).json({ message: "Server Error" });
+  }
+};
+
+export const createWithdrawalRequest = async (
+  req: AuthRequest,
+  res: Response
+) => {
+  try {
+    const userId = req.user?.userId;
+    const userRole = req.user?.role;
+
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    if (userRole !== Role.USER) {
+      return res.status(403).json({
+        message: "Only users can create withdrawal requests",
+      });
+    }
+
+    const parsed = createWithdrawalSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return res.status(400).json({
+        message: issue?.message ?? "Invalid request body",
+      });
+    }
+
+    const {
+      amount,
+      withdrawalAgentId,
+      upiId,
+      accountHolderName,
+      accountNumber,
+      ifscCode,
+      bankName,
+    } = parsed.data;
+
+    const agent = await prisma.user.findUnique({
+      where: { id: withdrawalAgentId },
+      select: { id: true, role: true },
+    });
+
+    if (!agent) {
+      return res.status(404).json({ message: "Withdrawal agent not found" });
+    }
+
+    if (agent.role !== Role.WITHDRAW_AGENT) {
+      return res.status(400).json({
+        message: "Selected user is not a withdrawal agent",
+      });
+    }
+
+    const withdrawal = await prisma.$transaction(async (tx) => {
+      await debitUserBalance(tx, userId, amount);
+
+      return tx.withdrawalRequest.create({
+        data: {
+          userId,
+          withdrawalAgentId,
+          amount,
+          upiId,
+          accountHolderName,
+          accountNumber,
+          ifscCode,
+          bankName,
+          status: "PENDING",
+        },
+        include: {
+          withdrawalAgent: {
+            select: { id: true, name: true },
+          },
+        },
+      });
+    });
+
+    await logAudit({
+      req,
+      userId,
+      role: userRole,
+      action: "WITHDRAWAL_REQUEST_CREATED",
+      resource: withdrawal.id,
+      metadata: { amount, withdrawalAgentId },
+    });
+
+    return res.status(201).json({
+      message: "Withdrawal request created",
+      withdrawal,
+    });
+  } catch (error) {
+    if (error instanceof WalletOperationError) {
+      return res.status(400).json({ message: error.message });
+    }
+
+    return res.status(500).json({ message: "Server Error" });
+  }
+};
+
+export const getWalletTransactions = async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    const parsed = transactionsQuerySchema.safeParse(req.query);
+
+    if (!parsed.success) {
+      return res.status(400).json({ message: "Invalid query parameters" });
+    }
+
+    const { page, limit } = parsed.data;
+    const fetchLimit = page * limit;
+
+    const [bets, withdrawals, transfers] = await Promise.all([
+      prisma.bet.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: fetchLimit,
+      }),
+      prisma.withdrawalRequest.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: fetchLimit,
+      }),
+      prisma.transfer.findMany({
+        where: {
+          OR: [{ fromUserId: userId }, { toUserId: userId }],
+        },
+        orderBy: { createdAt: "desc" },
+        take: fetchLimit,
+        include: {
+          fromUser: { select: { name: true } },
+          toUser: { select: { name: true } },
+        },
+      }),
+    ]);
+
+    const records: WalletTransactionRecord[] = [];
+
+    for (const bet of bets) {
+      const betTitle =
+        bet.type === "COLOR" && bet.color
+          ? `${bet.color.charAt(0)}${bet.color.slice(1).toLowerCase()} bet placed`
+          : bet.number !== null && bet.number !== undefined
+            ? `Number ${bet.number} bet placed`
+            : "Bet placed";
+
+      records.push({
+        id: `bet_${bet.id}`,
+        type: "bet",
+        title: betTitle,
+        amount: -bet.amount,
+        status: mapBetStatus(bet.status),
+        createdAt: bet.createdAt,
+        reference: bet.roundId,
+      });
+
+      if (bet.status === "WON" && bet.winAmount > 0) {
+        records.push({
+          id: `win_${bet.id}`,
+          type: "win",
+          title: `${bet.roundId} payout`,
+          amount: bet.winAmount,
+          status: "completed",
+          createdAt: bet.createdAt,
+          reference: bet.roundId,
+        });
+      }
+    }
+
+    for (const withdrawal of withdrawals) {
+      records.push({
+        id: `wdr_${withdrawal.id}`,
+        type: "withdrawal",
+        title: "Withdrawal request",
+        amount: -withdrawal.amount,
+        status: mapWithdrawalStatus(withdrawal.status),
+        createdAt: withdrawal.createdAt,
+        reference: withdrawal.id.slice(-8).toUpperCase(),
+      });
+
+      if (withdrawal.status === "REJECTED") {
+        records.push({
+          id: `wdr_refund_${withdrawal.id}`,
+          type: "bonus",
+          title: "Withdrawal refund",
+          amount: withdrawal.amount,
+          status: "completed",
+          createdAt: withdrawal.createdAt,
+          reference: withdrawal.id.slice(-8).toUpperCase(),
+        });
+      }
+    }
+
+    for (const transfer of transfers) {
+      const isIncoming = transfer.toUserId === userId;
+
+      records.push({
+        id: `trf_${transfer.id}_${isIncoming ? "in" : "out"}`,
+        type: isIncoming ? "deposit" : "withdrawal",
+        title: isIncoming
+          ? `Received from ${transfer.fromUser.name}`
+          : `Sent to ${transfer.toUser.name}`,
+        amount: isIncoming ? transfer.amount : -transfer.amount,
+        status: "completed",
+        createdAt: transfer.createdAt,
+        reference: transfer.id.slice(-8).toUpperCase(),
+      });
+    }
+
+    records.sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+
+    const total = records.length;
+    const skip = (page - 1) * limit;
+    const paginated = records.slice(skip, skip + limit).map((record) => ({
+      ...record,
+      createdAt: record.createdAt.toISOString(),
+    }));
+
+    return res.json({
+      transactions: paginated,
+      pagination: buildPagination(page, limit, total),
+    });
+  } catch {
+    return res.status(500).json({ message: "Server Error" });
+  }
+};

@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+  Agent
+  WITHDRAW_AGENT
+}
+
+enum BetType {
+  COLOR
+  NUMBER
+}
+
+model User {
+  id                  String   @id @default(cuid())
+  name                String
+  email               String   @unique
+  phone               String   @unique
+  password            String
+  balance             Float    @default(0)
+  role                Role     @default(USER)
+  referralCode        String   @unique
+  referralCodeActive  Boolean  @default(false)
+  referredById        String?
+  createdAt           DateTime @default(now())
+
+  bets                Bet[]
+  transfersSent       Transfer[] @relation("TransferFrom")
+  transfersReceived   Transfer[] @relation("TransferTo")
+  transfersPerformed  Transfer[] @relation("TransferPerformedBy")
+  withdrawalRequests  WithdrawalRequest[] @relation("WithdrawalUser")
+  assignedWithdrawals WithdrawalRequest[] @relation("WithdrawalAgent")
+  referredBy          User?  @relation("UserReferrals", fields: [referredById], references: [id])
+  referrals           User[] @relation("UserReferrals")
+}
+
+model Transfer {
+  id            String   @id @default(cuid())
+  fromUserId    String
+  toUserId      String
+  amount        Float
+  note          String?
+  performedById String
+  createdAt     DateTime @default(now())
+
+  fromUser    User @relation("TransferFrom", fields: [fromUserId], references: [id])
+  toUser      User @relation("TransferTo", fields: [toUserId], references: [id])
+  performedBy User @relation("TransferPerformedBy", fields: [performedById], references: [id])
+}
+
+model TransferAccessRule {
+  id            String  @id @default(cuid())
+  performerRole Role
+  fromRole      Role
+  toRole        Role
+  allowed       Boolean @default(false)
+
+  @@unique([performerRole, fromRole, toRole])
+}
+
+model WithdrawalRequest {
+  id                String   @id @default(cuid())
+  userId            String
+  withdrawalAgentId String?
+  amount            Float
+  upiId             String
+  accountHolderName String
+  accountNumber     String
+  ifscCode          String
+  bankName          String
+  status            String   @default("PENDING")
+  rejectionReason   String?
+  paymentConfirmed  Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  user            User  @relation("WithdrawalUser", fields: [userId], references: [id])
+  withdrawalAgent User? @relation("WithdrawalAgent", fields: [withdrawalAgentId], references: [id])
+}
+
+model Bet {
+  id        String   @id @default(cuid())
+  userId    String
+  type      BetType
+  color     String?
+  number    Int?
+  amount    Float
+  roundId   String
+  status    String   @default("PENDING")
+  winAmount Float    @default(0)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model GameRound {
+  id           String   @id @default(cuid())
+  roundNumber  Int
+  roundId      String?  @unique
+  resultColor  String?
+  resultNumber Int?
+  status       String
+  createdAt    DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  role      String?
+  action    String
+  resource  String?
+  metadata  String?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model SystemWallet {
+  id        String   @id @default(cuid())
+  balance   Float
+  updatedAt DateTime @updatedAt
+}
