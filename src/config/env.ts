@@ -41,7 +41,11 @@ export const validateSecurityEnv = (): void => {
   env.jwtSecret();
   env.databaseUrl();
 
-  if (env.isProduction && env.jwtSecret().length < 32) {
-    throw new Error("JWT_SECRET must be at least 32 characters in production");
+  const secretLength = env.jwtSecret().length;
+
+  if (env.isProduction && secretLength < 32) {
+    throw new Error(
+      `JWT_SECRET must be at least 32 characters in production (current length: ${secretLength}). Set a longer value in Railway Variables.`
+    );
   }
 };

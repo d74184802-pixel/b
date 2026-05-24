@@ -6,3 +6,5 @@ buildCommand = "npm run build"
 startCommand = "npm start"
 releaseCommand = "npx prisma db push"
 restartPolicyType = "on_failure"
+healthcheckPath = "/health"
+healthcheckTimeout = 120

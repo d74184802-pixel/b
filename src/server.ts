@@ -3,12 +3,9 @@ import { Server } from "socket.io";
 import express from "express";
 
 import { validateSecurityEnv, env } from "./config/env";
-import { ensureAdminPasscodeSetting } from "./services/adminPasscode.service";
 import authRoutes from "./routes/auth.routes";
-import { initializeQueue } from "./services/resultQueue.service";
 import adminRoutes from "./routes/admin.routes";
 import { initializeSocket } from "./socket/socket";
-import { initializeActiveRound } from "./services/activeRound.service";
 import { startGameTimer } from "./services/gameTimer.service";
 import analyticsRoutes from "./routes/analytics.routes";
 import resultRoutes from "./routes/result.routes";
@@ -26,9 +23,15 @@ import {
   errorHandlerMiddleware,
   notFoundMiddleware,
 } from "./middleware/error.middleware";
+import {
+  bootstrapApplication,
+  disconnectDatabase,
+  logStartupDatabaseConfig,
+} from "./services/bootstrap.service";
+import { prisma } from "./config/prisma";
 
 validateSecurityEnv();
-void ensureAdminPasscodeSetting();
+logStartupDatabaseConfig();
 
 const app = express();
 
@@ -56,10 +59,7 @@ const io = new Server(httpServer, {
   },
 });
 
-void initializeQueue();
 initializeSocket(io);
-void initializeActiveRound();
-startGameTimer();
 
 app.use("/api/admin", adminRoutes);
 app.use("/api/auth", authRoutes);
@@ -74,11 +74,31 @@ app.get("/", (_req, res) => {
   res.send("Backend Running");
 });
 
+app.get("/health", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ ok: true, database: "connected" });
+  } catch {
+    res.status(503).json({ ok: false, database: "disconnected" });
+  }
+});
+
 app.use(notFoundMiddleware);
 app.use(errorHandlerMiddleware);
 
-httpServer.listen(PORT, () => {
-  console.log(`Server running on ${PORT}`);
+const startServer = async (): Promise<void> => {
+  await bootstrapApplication();
+  startGameTimer();
+
+  httpServer.listen(PORT, () => {
+    console.log(`Server running on ${PORT}`);
+  });
+};
+
+void startServer().catch(async (error: unknown) => {
+  console.error("Failed to start application:", error);
+  await disconnectDatabase();
+  process.exit(1);
 });
 
 httpServer.on("error", (error: NodeJS.ErrnoException) => {
@@ -91,4 +111,19 @@ httpServer.on("error", (error: NodeJS.ErrnoException) => {
 
   console.error("Server failed to start", error);
   process.exit(1);
+});
+
+const shutdown = async (signal: string) => {
+  console.log(`Received ${signal}, shutting down...`);
+  httpServer.close();
+  await disconnectDatabase();
+  process.exit(0);
+};
+
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
+
+process.on("SIGINT", () => {
+  void shutdown("SIGINT");
 });
