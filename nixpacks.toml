@@ -1,0 +1,7 @@
+# Prisma 7.8+ requires Node 20.19+, 22.12+, or 24+
+# Pin nixpkgs so Railway does not install Node 20.18.x
+[variables]
+NIXPACKS_NODE_VERSION = "22"
+
+[phases.setup]
+nixpkgsArchive = "51ad838b03a05b1de6f9f2a0fffecee64a9788ee"
