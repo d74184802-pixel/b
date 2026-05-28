@@ -29,6 +29,7 @@ import {
   logStartupDatabaseConfig,
 } from "./services/bootstrap.service";
 import { prisma } from "./config/prisma";
+import cors from "cors";
 
 validateSecurityEnv();
 logStartupDatabaseConfig();
