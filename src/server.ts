@@ -45,12 +45,12 @@ applySecurityMiddleware(app);
 app.use(corsMiddleware);
 // Express 5 (path-to-regexp) does not accept "*" routes.
 app.options(/.*/, corsMiddleware);
-app.use(httpsEnforcementMiddleware);
+// app.use(httpsEnforcementMiddleware);
 app.use(requestTimeoutMiddleware);
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: false, limit: "100kb" }));
 app.use(sanitizeInputMiddleware);
-app.use("/api", apiRateLimiter);
+// app.use("/api", apiRateLimiter);
 
 const httpServer = createServer(app);
 const PORT = env.port;
