@@ -29,7 +29,6 @@ import {
   logStartupDatabaseConfig,
 } from "./services/bootstrap.service";
 import { prisma } from "./config/prisma";
-import cors from "cors";
 
 validateSecurityEnv();
 logStartupDatabaseConfig();
@@ -41,8 +40,11 @@ if (env.trustProxy) {
 }
 
 applySecurityMiddleware(app);
-app.use(httpsEnforcementMiddleware);
+// CORS must run before any middleware that can short-circuit the request
+// (e.g. HTTPS enforcement), otherwise preflight responses may miss CORS headers.
 app.use(corsMiddleware);
+app.options("*", corsMiddleware);
+app.use(httpsEnforcementMiddleware);
 app.use(requestTimeoutMiddleware);
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: false, limit: "100kb" }));
