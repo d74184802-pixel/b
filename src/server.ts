@@ -43,7 +43,8 @@ applySecurityMiddleware(app);
 // CORS must run before any middleware that can short-circuit the request
 // (e.g. HTTPS enforcement), otherwise preflight responses may miss CORS headers.
 app.use(corsMiddleware);
-app.options("*", corsMiddleware);
+// Express 5 (path-to-regexp) does not accept "*" routes.
+app.options(/.*/, corsMiddleware);
 app.use(httpsEnforcementMiddleware);
 app.use(requestTimeoutMiddleware);
 app.use(express.json({ limit: "100kb" }));
