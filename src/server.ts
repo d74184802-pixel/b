@@ -42,18 +42,18 @@ if (env.trustProxy) {
 applySecurityMiddleware(app);
 // CORS must run before any middleware that can short-circuit the request
 // (e.g. HTTPS enforcement), otherwise preflight responses may miss CORS headers.
-applySecurityMiddleware(app);
-
 app.use(corsMiddleware);
-
-app.use(express.json());
-app.use(express.urlencoded({ extended: false }));
-
+// Express 5 (path-to-regexp) does not accept "*" routes.
+app.options(/.*/, corsMiddleware);
+app.use(httpsEnforcementMiddleware);
+app.use(requestTimeoutMiddleware);
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: false, limit: "100kb" }));
 app.use(sanitizeInputMiddleware);
 // app.use("/api", apiRateLimiter);
 
 const httpServer = createServer(app);
-const PORT = Number(process.env.PORT) || 8080;
+const PORT = env.port;
 
 const io = new Server(httpServer, {
   cors: {
@@ -94,7 +94,7 @@ const startServer = async (): Promise<void> => {
   await bootstrapApplication();
   startGameTimer();
 
-  httpServer.listen(Number(PORT), "0.0.0.0", () => {
+  httpServer.listen(PORT, () => {
     console.log(`Server running on ${PORT}`);
   });
 };
