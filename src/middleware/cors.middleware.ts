@@ -6,15 +6,37 @@ export const corsMiddleware = cors({
   origin: (origin, callback) => {
     const allowed = env.corsOrigins();
 
-    if (!origin || allowed.includes(origin)) {
-      callback(null, true);
-      return;
+    // Allow requests with no origin
+    if (!origin) {
+      return callback(null, true);
     }
 
-    callback(new Error("Not allowed by CORS"));
+    if (allowed.includes(origin)) {
+      return callback(null, true);
+    }
+
+    console.log("Blocked CORS Origin:", origin);
+
+    // IMPORTANT:
+    // don't throw hard error
+    return callback(null, false);
   },
-  credentials: env.corsCredentials,
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
+
+  credentials: true,
+
+  methods: [
+    "GET",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "OPTIONS",
+  ],
+
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+  ],
+
   maxAge: 600,
 } satisfies CorsOptions);
