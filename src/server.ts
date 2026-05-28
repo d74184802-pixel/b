@@ -53,7 +53,7 @@ app.use(sanitizeInputMiddleware);
 // app.use("/api", apiRateLimiter);
 
 const httpServer = createServer(app);
-const PORT = env.port;
+const PORT = Number(process.env.PORT) || 8080;
 
 const io = new Server(httpServer, {
   cors: {
@@ -94,7 +94,7 @@ const startServer = async (): Promise<void> => {
   await bootstrapApplication();
   startGameTimer();
 
-  httpServer.listen(PORT, () => {
+  httpServer.listen(Number(PORT), "0.0.0.0", () => {
     console.log(`Server running on ${PORT}`);
   });
 };
