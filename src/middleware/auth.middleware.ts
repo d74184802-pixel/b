@@ -1,5 +1,5 @@
 import { Response, NextFunction } from "express";
-import { Role } from "@prisma/client";
+import { Agent, Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import {
   extractBearerToken,
@@ -12,6 +12,8 @@ import type { SecurePlaceBetBody } from "../validators/bet.validator";
 export interface AuthRequest extends Request {
   user?: JwtPayload;
   secureBet?: SecurePlaceBetBody & { roundId: string };
+  addMoneyAgent?: Agent;
+  walletOtpSessionId?: string;
 }
 
 export const authMiddleware = async (

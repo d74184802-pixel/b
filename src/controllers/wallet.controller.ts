@@ -46,6 +46,18 @@ function mapWithdrawalStatus(status: string): WalletTransactionRecord["status"] 
   return "completed";
 }
 
+function mapAddMoneyStatus(status: string): WalletTransactionRecord["status"] {
+  if (status === "PENDING") {
+    return "pending";
+  }
+
+  if (status === "CONFIRMED") {
+    return "completed";
+  }
+
+  return "failed";
+}
+
 function buildPagination(page: number, limit: number, total: number) {
   return {
     page,
@@ -55,17 +67,35 @@ function buildPagination(page: number, limit: number, total: number) {
   };
 }
 
-const createWithdrawalSchema = z.object({
-  amount: z.coerce
-    .number()
-    .min(MIN_WITHDRAWAL_AMOUNT, `Minimum withdrawal amount is ${MIN_WITHDRAWAL_AMOUNT}`),
-  withdrawalAgentId: z.string().min(1, "withdrawalAgentId is required"),
-  upiId: z.string().min(1, "upiId is required"),
-  accountHolderName: z.string().min(1, "accountHolderName is required"),
-  accountNumber: z.string().min(1, "accountNumber is required"),
-  ifscCode: z.string().min(1, "ifscCode is required"),
-  bankName: z.string().min(1, "bankName is required"),
-});
+const createWithdrawalSchema = z
+  .object({
+    amount: z.coerce
+      .number()
+      .min(MIN_WITHDRAWAL_AMOUNT, `Minimum withdrawal amount is ${MIN_WITHDRAWAL_AMOUNT}`),
+    withdrawalAgentId: z.string().min(1, "withdrawalAgentId is required"),
+    upiId: z.string().trim().min(1, "upiId is required"),
+    accountHolderName: z.string().trim().optional(),
+    accountNumber: z.string().trim().optional(),
+    ifscCode: z.string().trim().optional(),
+    bankName: z.string().trim().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.accountNumber && !/^\d{8,18}$/.test(data.accountNumber)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Enter a valid account number (8–18 digits)",
+        path: ["accountNumber"],
+      });
+    }
+
+    if (data.ifscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(data.ifscCode.toUpperCase())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Enter a valid IFSC code",
+        path: ["ifscCode"],
+      });
+    }
+  });
 
 export const getWithdrawAgents = async (_req: AuthRequest, res: Response) => {
   try {
@@ -142,10 +172,10 @@ export const createWithdrawalRequest = async (
           withdrawalAgentId,
           amount,
           upiId,
-          accountHolderName,
-          accountNumber,
-          ifscCode,
-          bankName,
+          accountHolderName: accountHolderName ?? "",
+          accountNumber: accountNumber ?? "",
+          ifscCode: ifscCode?.toUpperCase() ?? "",
+          bankName: bankName ?? "",
           status: "PENDING",
         },
         include: {
@@ -195,7 +225,7 @@ export const getWalletTransactions = async (req: AuthRequest, res: Response) => 
     const { page, limit } = parsed.data;
     const fetchLimit = page * limit;
 
-    const [bets, withdrawals, transfers] = await Promise.all([
+    const [bets, withdrawals, transfers, addMoneyRequests] = await Promise.all([
       prisma.bet.findMany({
         where: { userId },
         orderBy: { createdAt: "desc" },
@@ -217,9 +247,29 @@ export const getWalletTransactions = async (req: AuthRequest, res: Response) => 
           toUser: { select: { name: true } },
         },
       }),
+      prisma.addMoneyRequest.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: fetchLimit,
+        include: {
+          agent: { select: { name: true } },
+        },
+      }),
     ]);
 
     const records: WalletTransactionRecord[] = [];
+
+    for (const request of addMoneyRequests) {
+      records.push({
+        id: `add_${request.id}`,
+        type: "deposit",
+        title: `Add money via ${request.agent.name}`,
+        amount: request.amount,
+        status: mapAddMoneyStatus(request.status),
+        createdAt: request.createdAt,
+        reference: request.transactionId,
+      });
+    }
 
     for (const bet of bets) {
       const betTitle =

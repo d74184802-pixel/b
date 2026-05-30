@@ -12,10 +12,16 @@ export const savePublishedRound = async (outcome: Outcome) => {
   const roundNumber = getActiveRoundNumber();
   const roundId = getActiveRoundId();
 
-  const round = await prisma.gameRound.create({
-    data: {
+  const round = await prisma.gameRound.upsert({
+    where: { roundId: roundId || "" },
+    create: {
       roundNumber,
       roundId,
+      resultNumber: outcome.number,
+      resultColor: outcome.colors.join(","),
+      status: "COMPLETED",
+    },
+    update: {
       resultNumber: outcome.number,
       resultColor: outcome.colors.join(","),
       status: "COMPLETED",

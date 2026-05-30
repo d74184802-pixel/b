@@ -21,6 +21,11 @@ import {
   getAllWithdrawalRequests,
   getUserAccountDetails,
 } from "../controllers/adminAccounts.controller";
+import {
+  createAgent,
+  getAdminAgents,
+  toggleAgent,
+} from "../controllers/addMoney.controller";
 
 const router = express.Router();
 
@@ -34,6 +39,10 @@ router.put("/transfer-rules", updateAdminTransferRules);
 router.get("/users", getAllUsers);
 router.get("/users/:id", getUserAccountDetails);
 router.get("/withdrawals", getAllWithdrawalRequests);
+router.get("/agents", getAdminAgents);
+router.post("/create-agent", createAgent);
+router.patch("/toggle-agent", toggleAgent);
+router.patch("/toggle-agent/:id", toggleAgent);
 
 router.get("/system-wallet", getSystemWallet);
 router.get("/risk-analysis", getRiskAnalysis);

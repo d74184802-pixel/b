@@ -38,11 +38,14 @@ export const env = {
   forceHttps: process.env.FORCE_HTTPS === "true",
   requestTimeoutMs: Number(process.env.REQUEST_TIMEOUT_MS ?? 30_000),
   isProduction: process.env.NODE_ENV === "production",
+  /** Fast2SMS Dev API authorization key */
+  fast2smsApiKey: () => requireEnv("FAST2SMS_API_KEY"),
 };
 
 export const validateSecurityEnv = (): void => {
   env.jwtSecret();
   env.databaseUrl();
+  env.fast2smsApiKey();
 
   const secretLength = env.jwtSecret().length;
 
@@ -51,4 +54,6 @@ export const validateSecurityEnv = (): void => {
       `JWT_SECRET must be at least 32 characters in production (current length: ${secretLength}). Set a longer value in Railway Variables.`
     );
   }
+
+  console.info("[OTP] SMS provider: Fast2SMS Quick SMS (route=q, no DLT)");
 };

@@ -13,6 +13,8 @@ import betRoutes from "./routes/bet.routes";
 import transferRoutes from "./routes/transfer.routes";
 import walletRoutes from "./routes/wallet.routes";
 import withdrawAgentRoutes from "./routes/withdrawAgent.routes";
+import agentsRoutes from "./routes/agents.routes";
+import addMoneyAgentRoutes from "./routes/addMoneyAgent.routes";
 import { applySecurityMiddleware } from "./middleware/security.middleware";
 import { corsMiddleware } from "./middleware/cors.middleware";
 import { httpsEnforcementMiddleware } from "./middleware/https.middleware";
@@ -29,6 +31,7 @@ import {
   logStartupDatabaseConfig,
 } from "./services/bootstrap.service";
 import { prisma } from "./config/prisma";
+import { startAddMoneyExpiryJob } from "./services/addMoneyExpiry.service";
 
 validateSecurityEnv();
 logStartupDatabaseConfig();
@@ -71,7 +74,9 @@ app.use("/api/bets", betRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/results", resultRoutes);
 app.use("/api/transfers", transferRoutes);
+app.use("/api/agents", agentsRoutes);
 app.use("/api/wallet", walletRoutes);
+app.use("/api/agent", addMoneyAgentRoutes);
 app.use("/api/withdraw-agent", withdrawAgentRoutes);
 
 app.get("/", (_req, res) => {
@@ -93,6 +98,7 @@ app.use(errorHandlerMiddleware);
 const startServer = async (): Promise<void> => {
   await bootstrapApplication();
   startGameTimer();
+  startAddMoneyExpiryJob();
 
   httpServer.listen(PORT, () => {
     console.log(`Server running on ${PORT}`);

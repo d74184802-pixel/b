@@ -8,6 +8,10 @@ import { signAccessToken } from "../utils/security/jwt";
 import { verifyAdminPasscode } from "../services/adminPasscode.service";
 import { passwordSchema } from "../utils/security/password";
 import { logAudit, logLoginAttempt } from "../services/audit.service";
+import { clearOtpSendCooldown } from "../services/otp.service";
+import { normalizePhone } from "../utils/otp/normalizePhone";
+import { getClientIp } from "../utils/security/clientIp";
+import { OtpType } from "@prisma/client";
 import {
   checkAndActivateReferralCode,
   generateUniqueReferralCode,
@@ -155,6 +159,21 @@ export const login = async (req: Request, res: Response) => {
 export const logout = async (req: AuthRequest, res: Response) => {
   if (!req.user?.userId) {
     return res.status(401).json({ message: "Unauthorized" });
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: req.user.userId },
+    select: { phone: true },
+  });
+
+  if (user?.phone) {
+    try {
+      const phone = normalizePhone(user.phone);
+      const ip = getClientIp(req);
+      await clearOtpSendCooldown(phone, OtpType.LOGIN);
+    } catch {
+      // Logout succeeds even if cooldown cleanup fails.
+    }
   }
 
   return res.json({

@@ -1,7 +1,18 @@
 import { Server, Socket } from "socket.io";
 import { Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
+import {
+  fetchAgentPendingRequests,
+  getAgentSocketUserId,
+  resolveAgentForUserId,
+} from "../services/agent.service";
+import {
+  registerAgentSocket,
+  unregisterAgentSocket,
+  setAgentPresenceChangeHandler,
+} from "../services/agentPresence.service";
 import { verifyAccessToken } from "../utils/security/jwt";
+import type { AgentPendingRequestPayload } from "../utils/agentPendingPayload";
 import { getActiveRoundPayload } from "../services/activeRound.service";
 import type { Outcome } from "../services/resultQueue.service";
 
@@ -17,8 +28,16 @@ export const SOCKET_ROOMS = {
   public: "public",
 } as const;
 
+const walletRoom = (userId: string) => `wallet:${userId}`;
+
+export const agentRoom = (agentUserId: string) => `agent:${agentUserId}`;
+
 export const initializeSocket = (socketIO: Server) => {
   io = socketIO;
+
+  setAgentPresenceChangeHandler((agentId, isOnline) => {
+    io.to(SOCKET_ROOMS.public).emit("agents:presence", { agentId, isOnline });
+  });
 
   io.use(async (socket, next) => {
     try {
@@ -54,6 +73,7 @@ export const initializeSocket = (socketIO: Server) => {
       socket.data.user = socketUser;
       socket.join(SOCKET_ROOMS.public);
       socket.join(`user:${user.id}`);
+      socket.join(walletRoom(user.id));
 
       if (user.role === Role.ADMIN && decoded.adminVerified) {
         socket.join(SOCKET_ROOMS.admin);
@@ -68,8 +88,60 @@ export const initializeSocket = (socketIO: Server) => {
   io.on("connection", (socket: Socket) => {
     socket.emit("round:update", getActiveRoundPayload());
 
+    socket.on("wallet", () => {
+      const user = socket.data.user as SocketUser | null;
+
+      if (user?.userId) {
+        socket.join(walletRoom(user.userId));
+      }
+    });
+
+    socket.on("wallet:join", () => {
+      const user = socket.data.user as SocketUser | null;
+
+      if (user?.userId) {
+        socket.join(walletRoom(user.userId));
+      }
+    });
+
+    socket.on("agent:join", async () => {
+      const user = socket.data.user as SocketUser | null;
+
+      if (!user?.userId) {
+        return;
+      }
+
+      if (user.role !== Role.Agent) {
+        return;
+      }
+
+      const room = agentRoom(user.userId);
+      socket.join(room);
+
+      try {
+        const agent = await resolveAgentForUserId(user.userId);
+
+        if (!agent) {
+          return;
+        }
+
+        socket.data.agentProfileId = agent.id;
+        registerAgentSocket(getAgentSocketUserId(agent), agent.id, socket.id);
+
+        const pending = await fetchAgentPendingRequests(agent.id);
+        socket.emit("agent:pending-sync", pending);
+      } catch (error) {
+        console.error("agent:join pending sync failed:", error);
+      }
+    });
+
     socket.on("disconnect", () => {
-      // connection closed
+      const user = socket.data.user as SocketUser | null;
+      const agentProfileId = socket.data.agentProfileId as string | undefined;
+
+      if (user?.role === Role.Agent && agentProfileId) {
+        unregisterAgentSocket(user.userId, agentProfileId, socket.id);
+      }
     });
   });
 };
@@ -112,4 +184,35 @@ export const emitProtectionModeAlert = (payload: {
 
 export const emitRoundUpdate = () => {
   getIO().to(SOCKET_ROOMS.public).emit("round:update", getActiveRoundPayload());
+};
+
+export const emitWalletPaymentEvent = (
+  userId: string,
+  event: "payment-confirmed" | "payment-rejected" | "payment-expired",
+  payload: unknown
+) => {
+  // Emit to a single room — sockets join both user:* and wallet:*; dual emit duplicates delivery.
+  getIO().to(`user:${userId}`).emit(event, payload);
+};
+
+export const emitAgentAddMoneyRequest = (
+  agentUserId: string,
+  payload: AgentPendingRequestPayload
+) => {
+  getIO().to(agentRoom(agentUserId)).emit("agent:add-money-request", payload);
+};
+
+export const resolveAgentUserIdForEmit = async (
+  agentId: string
+): Promise<string | null> => {
+  const agent = await prisma.agent.findUnique({
+    where: { id: agentId },
+    select: { id: true, userId: true },
+  });
+
+  if (!agent) {
+    return null;
+  }
+
+  return getAgentSocketUserId(agent);
 };

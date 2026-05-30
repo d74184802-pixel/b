@@ -4,9 +4,21 @@ import {
   getWalletTransactions,
   getWithdrawAgents,
 } from "../controllers/wallet.controller";
+import {
+  createAddMoneyRequest,
+  getAddMoneyHistory,
+} from "../controllers/addMoney.controller";
+import {
+  sendWalletVerificationOtp,
+  verifyWalletVerificationOtp,
+} from "../controllers/otp.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
 import { withdrawRateLimiter } from "../middleware/rateLimit.middleware";
 import { preventDuplicateWithdrawalMiddleware } from "../middleware/withdrawSecurity.middleware";
+import {
+  consumeWalletOtpOnFinish,
+  requireWalletOtpMiddleware,
+} from "../middleware/walletOtp.middleware";
 
 const router = Router();
 
@@ -14,9 +26,18 @@ router.use(authMiddleware);
 
 router.get("/withdraw-agents", getWithdrawAgents);
 router.get("/transactions", getWalletTransactions);
+router.post("/send-otp", sendWalletVerificationOtp);
+router.post("/verify-otp", verifyWalletVerificationOtp);
+router.post(
+  "/add-money-request",
+  createAddMoneyRequest
+);
+router.get("/add-money-history", getAddMoneyHistory);
 router.post(
   "/withdraw",
   withdrawRateLimiter,
+  requireWalletOtpMiddleware,
+  consumeWalletOtpOnFinish,
   preventDuplicateWithdrawalMiddleware,
   createWithdrawalRequest
 );
