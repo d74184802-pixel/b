@@ -155,7 +155,7 @@ model Bet {
 
 model GameRound {
   id              String   @id @default(cuid())
-  roundNumber     Int
+  roundNumber     Int      @unique
   roundId         String?  @unique
   resultColor     String?
   resultNumber    Int?

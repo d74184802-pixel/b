@@ -119,6 +119,10 @@ export const applySystemWalletSettlement = async (
         },
       }));
 
+    if (bets.length === 0) {
+      return wallet.balance;
+    }
+
     let winningPayout = 0;
     let losingBets = 0;
 
@@ -140,7 +144,13 @@ export const applySystemWalletSettlement = async (
 
     const remainingBalance = wallet.balance + losingBets - winningPayout;
 
-    if (remainingBalance < minimumReserve) {
+    if (remainingBalance < 0) {
+      throw new Error(
+        "Cannot settle system wallet: outcome would breach house balance"
+      );
+    }
+
+    if (winningPayout > 0 && remainingBalance < minimumReserve) {
       throw new Error(
         "Cannot settle system wallet: outcome would breach minimum reserve"
       );

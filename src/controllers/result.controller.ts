@@ -1,6 +1,8 @@
 import { Request, Response } from "express";
-import { prisma } from "../config/prisma";
-import { generateRoundId } from "../services/activeRound.service";
+import {
+  countDistinctCompletedRounds,
+  fetchDistinctCompletedRounds,
+} from "../services/roundHistory.service";
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 20;
@@ -26,19 +28,6 @@ const getPageOffset = (value: unknown) => {
   return Math.min(parsed, MAX_HISTORY_TOTAL);
 };
 
-type GameRoundHistoryRow = {
-  id: string;
-  roundNumber: number;
-  roundId: string | null;
-  resultNumber: number | null;
-  resultColor: string | null;
-  patternFamily: number | null;
-  patternPosition: number | null;
-  overridden: boolean;
-  overrideReason: string | null;
-  createdAt: Date;
-};
-
 export const getResultHistory = async (req: Request, res: Response) => {
   try {
     const limit = getPageLimit(req.query.limit);
@@ -47,35 +36,17 @@ export const getResultHistory = async (req: Request, res: Response) => {
     const take = Math.min(limit, remaining);
 
     const [rounds, completedCount] = await Promise.all([
-      take === 0
-        ? Promise.resolve([])
-        : prisma.gameRound.findMany({
-            where: {
-              status: "COMPLETED",
-            },
-            orderBy: {
-              createdAt: "desc",
-            },
-            skip: offset,
-            take,
-          }),
-      prisma.gameRound.count({
-        where: {
-          status: "COMPLETED",
-        },
-      }),
+      take === 0 ? Promise.resolve([]) : fetchDistinctCompletedRounds(take, offset),
+      countDistinctCompletedRounds(),
     ]);
 
-    const typedRounds = rounds as unknown as GameRoundHistoryRow[];
     const total = Math.min(completedCount, MAX_HISTORY_TOTAL);
-    const hasMore = offset + typedRounds.length < total;
+    const hasMore = offset + rounds.length < total;
 
     res.json({
-      history: typedRounds.map((round) => ({
+      history: rounds.map((round) => ({
         id: round.id,
-        roundId:
-          round.roundId ??
-          generateRoundId(round.roundNumber, round.createdAt),
+        roundId: round.roundId,
         roundNumber: round.roundNumber,
         resultNumber: round.resultNumber,
         resultColor: round.resultColor,
@@ -90,7 +61,7 @@ export const getResultHistory = async (req: Request, res: Response) => {
       pagination: {
         limit,
         offset,
-        count: typedRounds.length,
+        count: rounds.length,
         total,
         hasMore,
         maxTotal: MAX_HISTORY_TOTAL,

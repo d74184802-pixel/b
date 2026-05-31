@@ -9,6 +9,7 @@ import {
 import {
   analyzeColorOutcome,
   evaluateAllColorOutcomes,
+  pickFallbackOutcome,
   pickSmartOverrideColor,
 } from "./colorBalance.service";
 import { fetchCurrentRoundBets, getSystemWalletBalance } from "./riskAnalysis.service";
@@ -281,13 +282,23 @@ export const generateRoundResult = async (): Promise<GeneratedRoundResult> => {
     const safeAnalyses = allAnalyses.filter((analysis) => analysis.safe);
 
     if (safeAnalyses.length === 0) {
-      throw new Error("PROTECTION_MODE");
+      const forced = pickFallbackOutcome(allAnalyses);
+      finalColor = forced.color;
+      overridden = true;
+      overrideReason =
+        forced.winningPayout > 0
+          ? "SYSTEM_BALANCE_FORCE"
+          : "SYSTEM_BALANCE_PROTECTION";
+    } else {
+      const selected = pickSmartOverrideColor(
+        safeAnalyses,
+        patternColor,
+        trendColor
+      );
+      finalColor = selected.color;
+      overridden = true;
+      overrideReason = "SYSTEM_BALANCE_PROTECTION";
     }
-
-    const selected = pickSmartOverrideColor(safeAnalyses, patternColor, trendColor);
-    finalColor = selected.color;
-    overridden = true;
-    overrideReason = "SYSTEM_BALANCE_PROTECTION";
   } else if (trendColor !== patternColor) {
     const trendAnalysis = analyzeColorOutcome(
       systemBalance,

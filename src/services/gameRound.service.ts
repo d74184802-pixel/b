@@ -27,19 +27,37 @@ const buildRoundWriteData = (
     status: "COMPLETED",
   }) as Prisma.GameRoundUncheckedCreateInput;
 
-export const savePublishedRound = async (outcome: Outcome) => {
-  const roundNumber = getActiveRoundNumber();
-  const roundId = getActiveRoundId();
+export const finalizePublishedRound = async (
+  outcome: Outcome,
+  roundNumber: number,
+  roundId: string
+) => {
   const roundData = buildRoundWriteData(roundNumber, roundId, outcome);
 
-  const round = await prisma.gameRound.upsert({
-    where: { roundId: roundId || "" },
-    create: roundData,
-    update: roundData,
+  const existing = await prisma.gameRound.findFirst({
+    where: { roundNumber },
+    select: { id: true },
   });
+
+  const round = existing
+    ? await prisma.gameRound.update({
+        where: { id: existing.id },
+        data: roundData,
+      })
+    : await prisma.gameRound.create({
+        data: roundData,
+      });
 
   await applySystemWalletSettlement(outcome, roundId);
   await settleBetsForOutcome(outcome, roundId);
+
+  return round;
+};
+
+export const savePublishedRound = async (outcome: Outcome) => {
+  const roundNumber = getActiveRoundNumber();
+  const roundId = getActiveRoundId();
+  const round = await finalizePublishedRound(outcome, roundNumber, roundId);
   startNextActiveRound();
 
   return round;

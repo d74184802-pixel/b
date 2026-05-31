@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeColorOutcome,
+  pickFallbackOutcome,
   pickSmartOverrideColor,
   scoreCandidateColor,
 } from "../services/colorBalance.service";
@@ -107,6 +108,23 @@ describe("colorBalance", () => {
 
     expect(analysis.safe).toBe(true);
     expect(analysis.remainingBalance).toBeGreaterThanOrEqual(5000);
+  });
+
+  it("allows publish with no bets even when wallet is below reserve", () => {
+    const analysis = analyzeColorOutcome(1860, 5000, [], "GREEN");
+
+    expect(analysis.safe).toBe(true);
+    expect(analysis.winningPayout).toBe(0);
+  });
+
+  it("picks least damaging outcome when all colors breach reserve", () => {
+    const bets = [{ type: "COLOR" as const, color: "GREEN", number: null, amount: 5000 }];
+    const analyses = (["GREEN", "RED", "VIOLET"] as const).map((color) =>
+      analyzeColorOutcome(6000, 5000, bets, color)
+    );
+
+    const fallback = pickFallbackOutcome(analyses);
+    expect(fallback.color).toBe("RED");
   });
 
   it("prefers lowest payout among safe overrides", () => {

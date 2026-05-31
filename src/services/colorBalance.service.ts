@@ -104,14 +104,45 @@ export const analyzeColorOutcome = (
 
   const remainingBalance = systemBalance + losingBets - winningPayout;
 
+  const safe =
+    winningPayout === 0
+      ? systemBalance >= 0
+      : remainingBalance >= minimumReserve;
+
   return {
     color,
     number,
     winningPayout,
     losingBets,
     remainingBalance,
-    safe: remainingBalance >= minimumReserve,
+    safe,
   };
+};
+
+export const pickFallbackOutcome = (
+  analyses: ColorPayoutAnalysis[]
+): ColorPayoutAnalysis => {
+  const safe = analyses.filter((analysis) => analysis.safe);
+
+  if (safe.length > 0) {
+    return [...safe].sort((left, right) => {
+      if (left.winningPayout !== right.winningPayout) {
+        return left.winningPayout - right.winningPayout;
+      }
+
+      return right.remainingBalance - left.remainingBalance;
+    })[0];
+  }
+
+  const leastDamaging = [...analyses].sort(
+    (left, right) => right.remainingBalance - left.remainingBalance
+  )[0];
+
+  if (!leastDamaging || leastDamaging.remainingBalance < 0) {
+    throw new Error("PROTECTION_MODE");
+  }
+
+  return leastDamaging;
 };
 
 export const evaluateAllColorOutcomes = (

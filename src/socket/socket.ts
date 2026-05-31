@@ -16,6 +16,7 @@ import type { AgentPendingRequestPayload } from "../utils/agentPendingPayload";
 import { getActiveRoundPayload } from "../services/activeRound.service";
 import type { Outcome } from "../services/resultQueue.service";
 import { toPublicResult } from "../utils/resultEngine";
+import { captureActiveRoundSnapshot } from "../services/activeRound.service";
 
 let io: Server;
 
@@ -160,7 +161,12 @@ export const emitTimerUpdate = (timer: number) => {
 };
 
 export const emitPublishedResult = (result: Outcome) => {
+  const round = captureActiveRoundSnapshot();
+
   getIO().to(SOCKET_ROOMS.public).emit("result:published", {
+    roundId: round.roundId,
+    roundNumber: round.roundNumber,
+    settledAt: new Date().toISOString(),
     result: toPublicResult(result),
   });
 };

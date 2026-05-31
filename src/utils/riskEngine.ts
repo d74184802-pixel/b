@@ -157,13 +157,18 @@ export const calculateColorOutcomeRisk = (
 
   const remainingBalance = systemBalance + losingBets - winningPayout;
 
+  const safe =
+    winningPayout === 0
+      ? systemBalance >= 0
+      : remainingBalance >= minimumReserve;
+
   return {
     color,
     number,
     winningPayout,
     losingBets,
     remainingBalance,
-    safe: remainingBalance >= minimumReserve,
+    safe,
   };
 };
 
@@ -224,13 +229,18 @@ export const isOutcomeSafe = (
 
   const remainingBalance = systemBalance + losingBets - winningPayout;
 
+  const safe =
+    winningPayout === 0
+      ? systemBalance >= 0
+      : remainingBalance >= minimumReserve;
+
   const analysis: OutcomeRiskResult = {
     color: outcome.color,
     number: outcome.number,
     winningPayout,
     losingBets,
     remainingBalance,
-    safe: remainingBalance >= minimumReserve,
+    safe,
   };
 
   return {

@@ -7,6 +7,7 @@ export const APP_SETTING_KEYS = {
   lastPatternFamily: "lastPatternFamily",
   consecutiveAaaaCycles: "consecutiveAaaaCycles",
   consecutiveBbbbCycles: "consecutiveBbbbCycles",
+  activeRoundState: "activeRoundState",
 } as const;
 
 export const DEFAULT_MINIMUM_SYSTEM_RESERVE = 5000;
