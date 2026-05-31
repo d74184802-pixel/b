@@ -7,7 +7,12 @@ import {
   type RiskBetInput,
   type RiskEngineResult,
 } from "../utils/riskEngine";
-import { outcomeFromNumber } from "../utils/resultEngine";
+import { outcomeFromColor, RoundOutcome } from "../utils/resultEngine";
+import {
+  APP_SETTING_KEYS,
+  DEFAULT_MINIMUM_SYSTEM_RESERVE,
+  getAppSettingNumber,
+} from "./appSetting.service";
 
 const DEFAULT_SYSTEM_BALANCE = 5000;
 const SYSTEM_WALLET_ID = "house-wallet";
@@ -32,6 +37,13 @@ export const ensureSystemWallet = async () => {
 export const getSystemWalletBalance = async (): Promise<number> => {
   const wallet = await ensureSystemWallet();
   return wallet.balance;
+};
+
+export const getMinimumSystemReserve = async (): Promise<number> => {
+  return getAppSettingNumber(
+    APP_SETTING_KEYS.minimumSystemReserve,
+    DEFAULT_MINIMUM_SYSTEM_RESERVE
+  );
 };
 
 export const fetchCurrentRoundBets = async (
@@ -61,8 +73,9 @@ export const buildRiskAnalysis = async (
   roundId: string = getActiveRoundId()
 ): Promise<RiskEngineResult & { roundId: string }> => {
   const wallet = await ensureSystemWallet();
+  const minimumReserve = await getMinimumSystemReserve();
   const bets = await fetchCurrentRoundBets(roundId);
-  const analysis = analyzeHouseRisk(wallet.balance, bets);
+  const analysis = analyzeHouseRisk(wallet.balance, minimumReserve, bets);
 
   return {
     ...analysis,
@@ -77,9 +90,15 @@ export const recommendedOutcomeToQueue = (
     return null;
   }
 
+  const recommended = analysis.recommendedOutcome;
+
   return {
-    number: analysis.recommendedOutcome.number,
-    colors: analysis.recommendedOutcome.colors,
+    ...outcomeFromColor(recommended.color, recommended.number),
+    patternFamily: 0,
+    patternPosition: 0,
+    patternColor: recommended.color,
+    overridden: true,
+    overrideReason: "RISK_FALLBACK",
   };
 };
 
@@ -88,6 +107,7 @@ export const applySystemWalletSettlement = async (
   roundId: string = getActiveRoundId()
 ): Promise<number> => {
   const bets = await fetchCurrentRoundBets(roundId);
+  const minimumReserve = await getMinimumSystemReserve();
 
   return prisma.$transaction(async (tx) => {
     const wallet =
@@ -99,25 +119,39 @@ export const applySystemWalletSettlement = async (
         },
       }));
 
-    const { analysis, safe } = isOutcomeSafe(
-      wallet.balance,
-      bets,
-      outcome.number,
-      outcome.colors
-    );
+    let winningPayout = 0;
+    let losingBets = 0;
 
-    if (!safe) {
+    for (const bet of bets) {
+      const win =
+        bet.type === "COLOR" && bet.color?.toUpperCase() === outcome.color
+          ? bet.amount *
+            (outcome.color === "VIOLET" ? 1.5 : outcome.color === "RED" ? 2 : 2)
+          : bet.type === "NUMBER" && bet.number === outcome.number
+            ? bet.amount * (outcome.color === "VIOLET" ? 4.5 : 9)
+            : 0;
+
+      if (win > 0) {
+        winningPayout += win;
+      } else {
+        losingBets += bet.amount;
+      }
+    }
+
+    const remainingBalance = wallet.balance + losingBets - winningPayout;
+
+    if (remainingBalance < minimumReserve) {
       throw new Error(
-        "Cannot settle system wallet: outcome would breach house balance"
+        "Cannot settle system wallet: outcome would breach minimum reserve"
       );
     }
 
     await tx.systemWallet.update({
       where: { id: wallet.id },
-      data: { balance: analysis.remainingBalance },
+      data: { balance: remainingBalance },
     });
 
-    return analysis.remainingBalance;
+    return remainingBalance;
   });
 };
 
@@ -126,6 +160,7 @@ export const formatRiskAnalysisResponse = (
 ) => ({
   roundId: analysis.roundId,
   systemBalance: analysis.systemBalance,
+  minimumReserve: analysis.minimumReserve,
   totalCollectedBets: analysis.betTotals.totalCollected,
   betTotals: {
     RED: analysis.betTotals.RED,
@@ -140,18 +175,16 @@ export const formatRiskAnalysisResponse = (
   outcomes: analysis.outcomes,
 });
 
-export const evaluateAdminOutcomeOverride = async (
-  number: number,
-  colors?: string[]
-) => {
+export const evaluateAdminOutcomeOverride = async (outcome: RoundOutcome) => {
   const wallet = await ensureSystemWallet();
+  const minimumReserve = await getMinimumSystemReserve();
   const bets = await fetchCurrentRoundBets();
-  const normalized = outcomeFromNumber(number, colors);
+  const normalized = outcomeFromColor(outcome.color, outcome.number);
   const { safe, analysis } = isOutcomeSafe(
     wallet.balance,
+    minimumReserve,
     bets,
-    normalized.number,
-    normalized.colors
+    normalized
   );
 
   return {
@@ -161,6 +194,6 @@ export const evaluateAdminOutcomeOverride = async (
     protectionMode: !safe,
     warning: safe
       ? null
-      : "Unsafe outcome: system balance would reach zero or go negative",
+      : "Unsafe outcome: system balance would fall below minimum reserve",
   };
 };

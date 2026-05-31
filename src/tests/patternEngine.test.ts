@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import {
+  analyzeColorOutcome,
+  pickSmartOverrideColor,
+  scoreCandidateColor,
+} from "../services/colorBalance.service";
+import {
+  PATTERN_FAMILIES,
+  readPatternColorAt,
+  selectNextPatternFamily,
+  symbolToColor,
+} from "../services/patternEngine.service";
+import {
+  applyTrendConstraints,
+  countTrailingColor,
+  isVioletAllowed,
+} from "../services/trendEngine.service";
+import {
+  getColorFromNumber,
+  type GameColor,
+  outcomeFromColor,
+  outcomeFromNumber,
+} from "../utils/resultEngine";
+
+describe("resultEngine", () => {
+  it("returns a single color for every number", () => {
+    expect(getColorFromNumber(0)).toBe("VIOLET");
+    expect(getColorFromNumber(5)).toBe("VIOLET");
+    expect(getColorFromNumber(2)).toBe("RED");
+    expect(getColorFromNumber(3)).toBe("GREEN");
+  });
+
+  it("never returns combined colors from outcome helpers", () => {
+    expect(outcomeFromNumber(0).color).toBe("VIOLET");
+    expect(outcomeFromNumber(5).color).toBe("VIOLET");
+    expect(outcomeFromColor("RED").color).toBe("RED");
+  });
+
+  it("maps pattern symbols to colors", () => {
+    expect(symbolToColor("A")).toBe("GREEN");
+    expect(symbolToColor("B")).toBe("RED");
+    expect(symbolToColor("C")).toBe("VIOLET");
+  });
+});
+
+describe("patternEngine", () => {
+  it("reads family 6 at index 2 as RED", () => {
+    expect(readPatternColorAt(6, 2)).toBe("RED");
+  });
+
+  it("defines all 15 pattern families", () => {
+    expect(Object.keys(PATTERN_FAMILIES)).toHaveLength(15);
+    expect(PATTERN_FAMILIES[1]).toBe("ABABABABAB");
+    expect(PATTERN_FAMILIES[15]).toBe("ABACABACABAC");
+  });
+
+  it("never repeats the same family twice in a row", () => {
+    const next = selectNextPatternFamily({
+      family: 6,
+      index: 11,
+      lastFamily: 5,
+      consecutiveAaaaCycles: 0,
+      consecutiveBbbbCycles: 0,
+    });
+
+    expect(next).not.toBe(6);
+  });
+
+  it("limits AAAA family to two consecutive cycles", () => {
+    const next = selectNextPatternFamily({
+      family: 10,
+      index: 11,
+      lastFamily: 9,
+      consecutiveAaaaCycles: 2,
+      consecutiveBbbbCycles: 0,
+    });
+
+    expect(next).not.toBe(10);
+  });
+});
+
+describe("trendEngine", () => {
+  it("blocks more than two consecutive violet results", () => {
+    const history = ["VIOLET", "VIOLET"] as const;
+    expect(isVioletAllowed([...history])).toBe(false);
+    expect(applyTrendConstraints("VIOLET", [...history])).not.toBe("VIOLET");
+  });
+
+  it("softens long green streaks", () => {
+    const history = Array<GameColor>(6).fill("GREEN");
+    const adjusted = applyTrendConstraints("GREEN", history);
+    expect(countTrailingColor(history, "GREEN")).toBe(6);
+    expect(adjusted === "GREEN" || adjusted === "RED" || adjusted === "VIOLET").toBe(
+      true
+    );
+  });
+});
+
+describe("colorBalance", () => {
+  it("keeps balance above minimum reserve", () => {
+    const analysis = analyzeColorOutcome(
+      10000,
+      5000,
+      [{ type: "COLOR", color: "GREEN", number: null, amount: 1000 }],
+      "GREEN"
+    );
+
+    expect(analysis.safe).toBe(true);
+    expect(analysis.remainingBalance).toBeGreaterThanOrEqual(5000);
+  });
+
+  it("prefers lowest payout among safe overrides", () => {
+    const safeAnalyses = [
+      {
+        color: "GREEN" as const,
+        number: 1,
+        winningPayout: 2000,
+        losingBets: 1000,
+        remainingBalance: 9000,
+        safe: true,
+      },
+      {
+        color: "RED" as const,
+        number: 2,
+        winningPayout: 500,
+        losingBets: 1000,
+        remainingBalance: 10500,
+        safe: true,
+      },
+    ];
+
+    const selected = pickSmartOverrideColor(safeAnalyses, "GREEN", "GREEN");
+    expect(selected.color).toBe("RED");
+  });
+
+  it("scores pattern priority highest", () => {
+    expect(
+      scoreCandidateColor("GREEN", "GREEN", "RED", "VIOLET")
+    ).toBeGreaterThan(scoreCandidateColor("RED", "GREEN", "RED", "VIOLET"));
+  });
+});

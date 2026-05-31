@@ -12,11 +12,24 @@ const getHistoryLimit = (value: unknown) => {
   return Math.min(parsed, 100);
 };
 
+type GameRoundHistoryRow = {
+  id: string;
+  roundNumber: number;
+  roundId: string | null;
+  resultNumber: number | null;
+  resultColor: string | null;
+  patternFamily: number | null;
+  patternPosition: number | null;
+  overridden: boolean;
+  overrideReason: string | null;
+  createdAt: Date;
+};
+
 export const getResultHistory = async (req: Request, res: Response) => {
   try {
     const limit = getHistoryLimit(req.query.limit);
 
-    const rounds = await prisma.gameRound.findMany({
+    const rounds = (await prisma.gameRound.findMany({
       where: {
         status: "COMPLETED",
       },
@@ -24,7 +37,7 @@ export const getResultHistory = async (req: Request, res: Response) => {
         createdAt: "desc",
       },
       take: limit,
-    });
+    })) as unknown as GameRoundHistoryRow[];
 
     res.json({
       history: rounds.map((round) => ({
@@ -35,11 +48,16 @@ export const getResultHistory = async (req: Request, res: Response) => {
         roundNumber: round.roundNumber,
         resultNumber: round.resultNumber,
         resultColor: round.resultColor,
-        colors: round.resultColor ? round.resultColor.split(",") : [],
+        result: round.resultColor,
+        color: round.resultColor,
+        patternFamily: round.patternFamily,
+        patternPosition: round.patternPosition,
+        overridden: round.overridden,
+        overrideReason: round.overrideReason,
         createdAt: round.createdAt,
       })),
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({
       message: "Server Error",
     });

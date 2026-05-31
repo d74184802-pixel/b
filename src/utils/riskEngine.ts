@@ -1,5 +1,11 @@
 import { BetType } from "@prisma/client";
-import { getColorFromNumber } from "./resultEngine";
+import {
+  GameColor,
+  getColorFromNumber,
+  numbersForColor,
+  outcomeFromColor,
+  RoundOutcome,
+} from "./resultEngine";
 
 export type RiskBetInput = {
   type: BetType;
@@ -17,8 +23,8 @@ export type BetExposureTotals = {
 };
 
 export type OutcomeRiskResult = {
+  color: GameColor;
   number: number;
-  colors: string[];
   winningPayout: number;
   losingBets: number;
   remainingBalance: number;
@@ -27,6 +33,7 @@ export type OutcomeRiskResult = {
 
 export type RiskEngineResult = {
   systemBalance: number;
+  minimumReserve: number;
   betTotals: BetExposureTotals;
   outcomes: OutcomeRiskResult[];
   safeOutcomes: OutcomeRiskResult[];
@@ -35,13 +42,11 @@ export type RiskEngineResult = {
   protectionMode: boolean;
 };
 
-const COLOR_MULTIPLIERS: Record<string, number> = {
+const COLOR_MULTIPLIERS: Record<GameColor, number> = {
   RED: 2,
   GREEN: 2,
   VIOLET: 1.5,
 };
-
-const SAFEST_WEIGHT = 0.7;
 
 export const aggregateBetExposure = (bets: RiskBetInput[]): BetExposureTotals => {
   const totals: BetExposureTotals = {
@@ -57,6 +62,7 @@ export const aggregateBetExposure = (bets: RiskBetInput[]): BetExposureTotals =>
 
     if (bet.type === BetType.COLOR && bet.color) {
       const color = bet.color.toUpperCase();
+
       if (color === "RED") {
         totals.RED += bet.amount;
       } else if (color === "GREEN") {
@@ -82,19 +88,20 @@ export const aggregateBetExposure = (bets: RiskBetInput[]): BetExposureTotals =>
 
 export const calculateBetPayout = (
   bet: RiskBetInput,
-  outcomeNumber: number,
-  outcomeColors: string[]
+  outcome: RoundOutcome
 ): number => {
   if (bet.type === BetType.COLOR && bet.color) {
-    const normalized = bet.color.toUpperCase();
-    if (outcomeColors.includes(normalized)) {
+    const normalized = bet.color.toUpperCase() as GameColor;
+
+    if (normalized === outcome.color) {
       return bet.amount * (COLOR_MULTIPLIERS[normalized] ?? 0);
     }
+
     return 0;
   }
 
-  if (bet.type === BetType.NUMBER && bet.number === outcomeNumber) {
-    if (outcomeNumber === 0 || outcomeNumber === 5) {
+  if (bet.type === BetType.NUMBER && bet.number === outcome.number) {
+    if (outcome.color === "VIOLET") {
       return bet.amount * 4.5;
     }
 
@@ -104,18 +111,42 @@ export const calculateBetPayout = (
   return 0;
 };
 
-export const calculateOutcomeRisk = (
+const bestNumberForColor = (color: GameColor, bets: RiskBetInput[]): number => {
+  const candidates = numbersForColor(color);
+  let bestNumber = candidates[0];
+  let lowestPayout = Number.POSITIVE_INFINITY;
+
+  for (const number of candidates) {
+    const outcome = outcomeFromColor(color, number);
+    let payout = 0;
+
+    for (const bet of bets) {
+      payout += calculateBetPayout(bet, outcome);
+    }
+
+    if (payout < lowestPayout) {
+      lowestPayout = payout;
+      bestNumber = number;
+    }
+  }
+
+  return bestNumber;
+};
+
+export const calculateColorOutcomeRisk = (
   systemBalance: number,
+  minimumReserve: number,
   bets: RiskBetInput[],
-  outcomeNumber: number
+  color: GameColor
 ): OutcomeRiskResult => {
-  const colors = getColorFromNumber(outcomeNumber);
+  const number = bestNumberForColor(color, bets);
+  const outcome = outcomeFromColor(color, number);
 
   let winningPayout = 0;
   let losingBets = 0;
 
   for (const bet of bets) {
-    const payout = calculateBetPayout(bet, outcomeNumber, colors);
+    const payout = calculateBetPayout(bet, outcome);
 
     if (payout > 0) {
       winningPayout += payout;
@@ -127,26 +158,24 @@ export const calculateOutcomeRisk = (
   const remainingBalance = systemBalance + losingBets - winningPayout;
 
   return {
-    number: outcomeNumber,
-    colors,
+    color,
+    number,
     winningPayout,
     losingBets,
     remainingBalance,
-    safe: remainingBalance > 0,
+    safe: remainingBalance >= minimumReserve,
   };
 };
 
 export const analyzeHouseRisk = (
   systemBalance: number,
+  minimumReserve: number,
   bets: RiskBetInput[]
 ): RiskEngineResult => {
   const betTotals = aggregateBetExposure(bets);
-
-  const outcomes: OutcomeRiskResult[] = [];
-
-  for (let number = 0; number <= 9; number += 1) {
-    outcomes.push(calculateOutcomeRisk(systemBalance, bets, number));
-  }
+  const outcomes = (["GREEN", "RED", "VIOLET"] as GameColor[]).map((color) =>
+    calculateColorOutcomeRisk(systemBalance, minimumReserve, bets, color)
+  );
 
   const safeOutcomes = outcomes.filter((outcome) => outcome.safe);
   const unsafeOutcomes = outcomes.filter((outcome) => !outcome.safe);
@@ -154,10 +183,17 @@ export const analyzeHouseRisk = (
 
   const recommendedOutcome = protectionMode
     ? null
-    : selectWeightedSafeOutcome(safeOutcomes);
+    : [...safeOutcomes].sort((left, right) => {
+        if (left.winningPayout !== right.winningPayout) {
+          return left.winningPayout - right.winningPayout;
+        }
+
+        return right.remainingBalance - left.remainingBalance;
+      })[0];
 
   return {
     systemBalance,
+    minimumReserve,
     betTotals,
     outcomes,
     safeOutcomes,
@@ -167,50 +203,17 @@ export const analyzeHouseRisk = (
   };
 };
 
-export const selectWeightedSafeOutcome = (
-  safeOutcomes: OutcomeRiskResult[]
-): OutcomeRiskResult | null => {
-  if (safeOutcomes.length === 0) {
-    return null;
-  }
-
-  const sorted = [...safeOutcomes].sort(
-    (left, right) => right.remainingBalance - left.remainingBalance
-  );
-
-  const safest = sorted[0];
-
-  if (safeOutcomes.length === 1 || Math.random() < SAFEST_WEIGHT) {
-    return safest;
-  }
-
-  const alternatives = safeOutcomes.filter(
-    (outcome) => outcome.number !== safest.number
-  );
-
-  if (alternatives.length === 0) {
-    return safest;
-  }
-
-  const randomIndex = Math.floor(Math.random() * alternatives.length);
-  return alternatives[randomIndex];
-};
-
 export const isOutcomeSafe = (
   systemBalance: number,
+  minimumReserve: number,
   bets: RiskBetInput[],
-  outcomeNumber: number,
-  colors?: string[]
+  outcome: RoundOutcome
 ): { safe: boolean; remainingBalance: number; analysis: OutcomeRiskResult } => {
-  const outcomeColors = colors?.length
-    ? colors.map((color) => color.toUpperCase())
-    : getColorFromNumber(outcomeNumber);
-
   let winningPayout = 0;
   let losingBets = 0;
 
   for (const bet of bets) {
-    const payout = calculateBetPayout(bet, outcomeNumber, outcomeColors);
+    const payout = calculateBetPayout(bet, outcome);
 
     if (payout > 0) {
       winningPayout += payout;
@@ -222,13 +225,20 @@ export const isOutcomeSafe = (
   const remainingBalance = systemBalance + losingBets - winningPayout;
 
   const analysis: OutcomeRiskResult = {
-    number: outcomeNumber,
-    colors: outcomeColors,
+    color: outcome.color,
+    number: outcome.number,
     winningPayout,
     losingBets,
     remainingBalance,
-    safe: remainingBalance > 0,
+    safe: remainingBalance >= minimumReserve,
   };
 
-  return { safe: analysis.safe, remainingBalance, analysis };
+  return {
+    safe: analysis.safe,
+    remainingBalance,
+    analysis,
+  };
 };
+
+/** @deprecated Use single-color getColorFromNumber from resultEngine */
+export { getColorFromNumber };

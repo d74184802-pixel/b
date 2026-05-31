@@ -3,8 +3,9 @@ import { prisma } from "../config/prisma";
 import { Outcome } from "./resultQueue.service";
 import { getActiveRoundId } from "./activeRound.service";
 import { checkAndActivateReferralCode } from "./referral.service";
+import { GameColor } from "../utils/resultEngine";
 
-const COLOR_MULTIPLIERS: Record<string, number> = {
+const COLOR_MULTIPLIERS: Record<GameColor, number> = {
   RED: 2,
   GREEN: 2,
   VIOLET: 1.5,
@@ -14,18 +15,22 @@ export const calculateWinAmount = (
   bet: Pick<Bet, "type" | "color" | "number" | "amount">,
   outcome: Outcome
 ): number => {
-  const { number, colors } = outcome;
+  const { number, color } = outcome;
 
-  if (bet.type === "COLOR" && bet.color && colors.includes(bet.color)) {
-    const multiplier = COLOR_MULTIPLIERS[bet.color];
+  if (bet.type === "COLOR" && bet.color) {
+    const normalized = bet.color.toUpperCase() as GameColor;
 
-    if (multiplier) {
-      return bet.amount * multiplier;
+    if (normalized === color) {
+      const multiplier = COLOR_MULTIPLIERS[normalized];
+
+      if (multiplier) {
+        return bet.amount * multiplier;
+      }
     }
   }
 
   if (bet.type === "NUMBER" && bet.number === number) {
-    if (number === 0 || number === 5) {
+    if (color === "VIOLET") {
       return bet.amount * 4.5;
     }
 

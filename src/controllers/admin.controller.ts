@@ -3,11 +3,15 @@ import { Response } from "express";
 import {
   getQueue,
   publishResult,
-  refreshQueueHeadFromRisk,
+  refreshQueueHeadFromPattern,
   updateOutcome,
 } from "../services/resultQueue.service";
 import { savePublishedRound } from "../services/gameRound.service";
-import { emitAdminQueueUpdated } from "../socket/socket";
+import {
+  emitAdminQueueUpdated,
+  emitPatternChanged,
+  emitResultGenerated,
+} from "../socket/socket";
 import { logAudit } from "../services/audit.service";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import {
@@ -16,6 +20,13 @@ import {
   evaluateAdminOutcomeOverride,
   formatRiskAnalysisResponse,
 } from "../services/riskAnalysis.service";
+import {
+  getPatternAdminSnapshot,
+  loadPatternState,
+} from "../services/patternEngine.service";
+import { getPatternAnalytics } from "../services/patternAnalytics.service";
+import { normalizeColor, outcomeFromColor } from "../utils/resultEngine";
+
 export const getSystemWallet = async (_req: AuthRequest, res: Response) => {
   try {
     const wallet = await ensureSystemWallet();
@@ -40,58 +51,70 @@ export const getRiskAnalysis = async (_req: AuthRequest, res: Response) => {
   }
 };
 
-export const getUpcomingResults = async (
-  req: AuthRequest,
+export const getPatternStatus = async (_req: AuthRequest, res: Response) => {
+  try {
+    const snapshot = await getPatternAdminSnapshot();
+
+    return res.json(snapshot);
+  } catch {
+    return res.status(500).json({ message: "Server Error" });
+  }
+};
+
+export const getPatternAnalyticsAdmin = async (
+  _req: AuthRequest,
   res: Response
 ) => {
   try {
+    const analytics = await getPatternAnalytics();
+    return res.json(analytics);
+  } catch {
+    return res.status(500).json({ message: "Server Error" });
+  }
+};
+
+export const getUpcomingResults = async (_req: AuthRequest, res: Response) => {
+  try {
     const queue = getQueue();
     const analysis = await buildRiskAnalysis();
+    const pattern = await getPatternAdminSnapshot();
 
     res.json({
       current: queue[0],
       nextFive: queue.slice(1, 6),
+      pattern,
       risk: formatRiskAnalysisResponse(analysis),
       protectionMode: analysis.protectionMode,
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({
       message: "Server Error",
     });
   }
 };
 
-export const editUpcomingResult = async (
-  req: AuthRequest,
-  res: Response
-) => {
+export const editUpcomingResult = async (req: AuthRequest, res: Response) => {
   try {
-    const { index, number, colors, color } = req.body;
+    const { index, number, color } = req.body;
 
-    let resolvedColors: string[] | undefined = Array.isArray(colors)
-      ? colors
-      : undefined;
-
-    if (!resolvedColors && typeof color === "string" && color.trim()) {
-      const normalized = color.trim().toUpperCase();
-      if (number === 0) {
-        resolvedColors =
-          normalized === "VIOLET" ? ["RED", "VIOLET"] : [normalized, "VIOLET"];
-      } else if (number === 5) {
-        resolvedColors =
-          normalized === "VIOLET" ? ["GREEN", "VIOLET"] : [normalized, "VIOLET"];
-      } else {
-        resolvedColors = [normalized];
-      }
+    if (typeof color !== "string" || !color.trim()) {
+      return res.status(400).json({ message: "A single color is required" });
     }
 
-    const overrideCheck = await evaluateAdminOutcomeOverride(number, resolvedColors);
+    const normalizedColor = normalizeColor(color);
+    const resolvedNumber =
+      typeof number === "number"
+        ? number
+        : outcomeFromColor(normalizedColor).number;
 
-    const updated = updateOutcome(
-      index,
-      overrideCheck.outcome.number,
-      overrideCheck.outcome.colors
-    );
+    const candidate = outcomeFromColor(normalizedColor, resolvedNumber);
+    const overrideCheck = await evaluateAdminOutcomeOverride(candidate);
+
+    const updated = updateOutcome(index, {
+      ...overrideCheck.outcome,
+      overridden: true,
+      overrideReason: "ADMIN_MANUAL",
+    });
 
     emitAdminQueueUpdated({
       current: updated[0],
@@ -104,7 +127,7 @@ export const editUpcomingResult = async (
       resource: "result-queue",
       metadata: {
         index,
-        number,
+        color: normalizedColor,
         safe: overrideCheck.safe,
         warning: overrideCheck.warning,
       },
@@ -117,21 +140,18 @@ export const editUpcomingResult = async (
       safe: overrideCheck.safe,
       warning: overrideCheck.warning,
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({
       message: "Server Error",
     });
   }
 };
 
-export const publishUpcomingResult = async (
-  req: AuthRequest,
-  res: Response
-) => {
+export const publishUpcomingResult = async (req: AuthRequest, res: Response) => {
   try {
-    const riskRefresh = await refreshQueueHeadFromRisk();
+    const patternRefresh = await refreshQueueHeadFromPattern();
 
-    if (riskRefresh.protectionMode) {
+    if (patternRefresh.protectionMode) {
       const analysis = await buildRiskAnalysis();
 
       return res.status(409).json({
@@ -142,10 +162,7 @@ export const publishUpcomingResult = async (
     }
 
     const currentResult = getQueue()[0];
-    const overrideCheck = await evaluateAdminOutcomeOverride(
-      currentResult.number,
-      currentResult.colors
-    );
+    const overrideCheck = await evaluateAdminOutcomeOverride(currentResult);
 
     if (!overrideCheck.safe) {
       return res.status(409).json({
@@ -158,7 +175,19 @@ export const publishUpcomingResult = async (
 
     await savePublishedRound(currentResult);
 
+    emitResultGenerated({
+      result: currentResult.color,
+      overridden: currentResult.overridden ?? false,
+      overrideReason: currentResult.overrideReason,
+    });
+
     const updatedQueue = await publishResult();
+    const patternState = await loadPatternState();
+
+    emitPatternChanged({
+      family: patternState.family,
+      position: patternState.index,
+    });
 
     emitAdminQueueUpdated({
       current: updatedQueue[0],
@@ -177,7 +206,7 @@ export const publishUpcomingResult = async (
       result: currentResult,
       systemWalletBalance: await ensureSystemWallet().then((wallet) => wallet.balance),
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({
       message: "Server Error",
     });
@@ -186,10 +215,10 @@ export const publishUpcomingResult = async (
 
 export const applyRiskToQueue = async (_req: AuthRequest, res: Response) => {
   try {
-    const riskRefresh = await refreshQueueHeadFromRisk();
+    const patternRefresh = await refreshQueueHeadFromPattern();
     const queue = getQueue();
 
-    if (riskRefresh.protectionMode) {
+    if (patternRefresh.protectionMode) {
       const analysis = await buildRiskAnalysis();
 
       return res.status(409).json({
@@ -200,9 +229,9 @@ export const applyRiskToQueue = async (_req: AuthRequest, res: Response) => {
     }
 
     return res.json({
-      message: "Risk-based outcome applied to queue",
+      message: "Pattern-based outcome applied to queue",
       current: queue[0],
-      risk: riskRefresh.outcome,
+      outcome: patternRefresh.outcome,
     });
   } catch {
     return res.status(500).json({ message: "Server Error" });

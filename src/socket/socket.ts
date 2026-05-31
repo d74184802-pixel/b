@@ -15,6 +15,7 @@ import { verifyAccessToken } from "../utils/security/jwt";
 import type { AgentPendingRequestPayload } from "../utils/agentPendingPayload";
 import { getActiveRoundPayload } from "../services/activeRound.service";
 import type { Outcome } from "../services/resultQueue.service";
+import { toPublicResult } from "../utils/resultEngine";
 
 let io: Server;
 
@@ -160,11 +161,21 @@ export const emitTimerUpdate = (timer: number) => {
 
 export const emitPublishedResult = (result: Outcome) => {
   getIO().to(SOCKET_ROOMS.public).emit("result:published", {
-    result: {
-      number: result.number,
-      colors: result.colors,
-    },
+    result: toPublicResult(result),
   });
+};
+
+export const emitResultGenerated = (payload: {
+  result: string;
+  overridden: boolean;
+  overrideReason?: string | null;
+}) => {
+  getIO().to(SOCKET_ROOMS.public).emit("result:generated", payload);
+  getIO().to(SOCKET_ROOMS.admin).emit("result:generated", payload);
+};
+
+export const emitPatternChanged = (payload: { family: number; position: number }) => {
+  getIO().to(SOCKET_ROOMS.admin).emit("pattern:changed", payload);
 };
 
 export const emitAdminQueueUpdated = (payload: {

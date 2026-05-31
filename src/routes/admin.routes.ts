@@ -3,6 +3,8 @@ import express from "express";
 import {
   applyRiskToQueue,
   editUpcomingResult,
+  getPatternAnalyticsAdmin,
+  getPatternStatus,
   getRiskAnalysis,
   getSystemWallet,
   getUpcomingResults,
@@ -47,6 +49,9 @@ router.patch("/toggle-agent/:id", toggleAgent);
 router.get("/system-wallet", getSystemWallet);
 router.get("/risk-analysis", getRiskAnalysis);
 router.post("/risk-analysis/apply", applyRiskToQueue);
+
+router.get("/pattern/status", getPatternStatus);
+router.get("/pattern/analytics", getPatternAnalyticsAdmin);
 
 router.get("/upcoming-results", getUpcomingResults);
 

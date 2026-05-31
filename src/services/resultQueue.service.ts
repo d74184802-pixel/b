@@ -1,151 +1,144 @@
-import { getColorFromNumber } from "../utils/resultEngine";
 import {
-  buildRiskAnalysis,
-  recommendedOutcomeToQueue,
-} from "./riskAnalysis.service";
+  advancePatternState,
+  generateRoundResult,
+  GeneratedRoundResult,
+  initializePatternEngine,
+  loadPatternState,
+  peekPatternColors,
+  readPatternColorAt,
+} from "./patternEngine.service";
+import { bestNumberForColor } from "./colorBalance.service";
+import { fetchCurrentRoundBets } from "./riskAnalysis.service";
+import { outcomeFromColor, RoundOutcome } from "../utils/resultEngine";
 
-export interface Outcome {
-  number: number;
-  colors: string[];
-}
+export type Outcome = GeneratedRoundResult;
 
-let outcomeQueue: Outcome[] = [];
+let outcomeQueue: GeneratedRoundResult[] = [];
 
-export { getColorFromNumber };
+const buildPreviewOutcome = async (
+  family: number,
+  index: number
+): Promise<GeneratedRoundResult> => {
+  const patternColor = readPatternColorAt(family, index);
+  const bets = await fetchCurrentRoundBets();
+  const number = bestNumberForColor(patternColor, bets);
 
-export const generateRiskBasedOutcome = async (): Promise<Outcome | null> => {
-  const analysis = await buildRiskAnalysis();
+  return {
+    ...outcomeFromColor(patternColor, number),
+    patternFamily: family,
+    patternPosition: index,
+    patternColor,
+    overridden: false,
+    overrideReason: null,
+  };
+};
 
-  if (analysis.protectionMode || !analysis.recommendedOutcome) {
-    return null;
+const buildPreviewQueueFromState = async (count: number) => {
+  const state = await loadPatternState();
+  const colors = peekPatternColors(state, count);
+  const previews: GeneratedRoundResult[] = [];
+
+  for (let offset = 0; offset < colors.length; offset += 1) {
+    previews.push(await buildPreviewOutcome(state.family, state.index + offset));
   }
 
-  return recommendedOutcomeToQueue(analysis);
-};
-
-export const generateOutcome = (): Outcome => {
-  const number = Math.floor(Math.random() * 10);
-
-  return {
-    number,
-    colors: getColorFromNumber(number),
-  };
-};
-
-const placeholderOutcomeFromAnalysis = (
-  analysis: Awaited<ReturnType<typeof buildRiskAnalysis>>
-): Outcome => {
-  const fallback = [...analysis.outcomes].sort(
-    (left, right) => right.remainingBalance - left.remainingBalance
-  )[0];
-
-  return {
-    number: fallback.number,
-    colors: fallback.colors,
-  };
+  return previews;
 };
 
 export const initializeQueue = async () => {
-  outcomeQueue = [];
-
-  while (outcomeQueue.length < 6) {
-    const analysis = await buildRiskAnalysis();
-    const outcome =
-      (analysis.protectionMode
-        ? null
-        : recommendedOutcomeToQueue(analysis)) ??
-      (analysis.protectionMode
-        ? placeholderOutcomeFromAnalysis(analysis)
-        : null);
-
-    if (outcome) {
-      outcomeQueue.push(outcome);
-    }
-  }
+  await initializePatternEngine();
+  outcomeQueue = await buildPreviewQueueFromState(6);
 };
 
-export const refreshQueueHeadFromRisk = async (): Promise<{
+export const refreshQueueHeadFromPattern = async (): Promise<{
   applied: boolean;
   protectionMode: boolean;
-  outcome: Outcome | null;
+  outcome: GeneratedRoundResult | null;
 }> => {
-  const analysis = await buildRiskAnalysis();
+  try {
+    const outcome = await generateRoundResult();
 
-  if (analysis.protectionMode || !analysis.recommendedOutcome) {
+    if (outcomeQueue.length === 0) {
+      outcomeQueue.push(outcome);
+    } else {
+      outcomeQueue[0] = outcome;
+    }
+
     return {
-      applied: false,
-      protectionMode: true,
-      outcome: null,
+      applied: true,
+      protectionMode: false,
+      outcome,
     };
+  } catch (error) {
+    if (error instanceof Error && error.message === "PROTECTION_MODE") {
+      return {
+        applied: false,
+        protectionMode: true,
+        outcome: null,
+      };
+    }
+
+    throw error;
   }
-
-  const outcome = recommendedOutcomeToQueue(analysis);
-
-  if (!outcome) {
-    return {
-      applied: false,
-      protectionMode: true,
-      outcome: null,
-    };
-  }
-
-  if (outcomeQueue.length === 0) {
-    outcomeQueue.push(outcome);
-  } else {
-    outcomeQueue[0] = outcome;
-  }
-
-  return {
-    applied: true,
-    protectionMode: false,
-    outcome,
-  };
 };
 
-export const setQueueHeadOutcome = (outcome: Outcome) => {
+export const setQueueHeadOutcome = (outcome: RoundOutcome) => {
+  const normalized: GeneratedRoundResult = {
+    color: outcome.color,
+    number: outcome.number,
+    patternFamily: outcome.patternFamily ?? outcomeQueue[0]?.patternFamily ?? 0,
+    patternPosition: outcome.patternPosition ?? outcomeQueue[0]?.patternPosition ?? 0,
+    patternColor: outcome.patternColor ?? outcome.color,
+    overridden: outcome.overridden ?? true,
+    overrideReason: outcome.overrideReason ?? "ADMIN_MANUAL",
+  };
+
   if (outcomeQueue.length === 0) {
-    outcomeQueue.push(outcome);
+    outcomeQueue.push(normalized);
     return outcomeQueue;
   }
 
-  outcomeQueue[0] = outcome;
+  outcomeQueue[0] = normalized;
   return outcomeQueue;
 };
 
-export const getQueue = () => {
-  return outcomeQueue;
-};
+export const getQueue = () => outcomeQueue;
 
 export const publishResult = async () => {
+  await advancePatternState(await loadPatternState());
   outcomeQueue.shift();
 
-  const analysis = await buildRiskAnalysis();
-  const nextOutcome =
-    recommendedOutcomeToQueue(analysis) ??
-    (analysis.protectionMode
-      ? placeholderOutcomeFromAnalysis(analysis)
-      : null);
+  const previews = await buildPreviewQueueFromState(1);
 
-  if (nextOutcome) {
-    outcomeQueue.push(nextOutcome);
+  if (previews[0]) {
+    outcomeQueue.push(previews[0]);
+  }
+
+  while (outcomeQueue.length < 6) {
+    const state = await loadPatternState();
+    const nextIndex = state.index + outcomeQueue.length;
+    outcomeQueue.push(await buildPreviewOutcome(state.family, nextIndex));
   }
 
   return outcomeQueue;
 };
 
-export const updateOutcome = (
-  index: number,
-  number: number,
-  colors?: string[],
-) => {
-  const normalized =
-    colors?.map((color) => color.toUpperCase()).filter(Boolean) ??
-    getColorFromNumber(number);
-
+export const updateOutcome = (index: number, outcome: RoundOutcome) => {
   outcomeQueue[index] = {
-    number,
-    colors: normalized.length > 0 ? normalized : getColorFromNumber(number),
+    color: outcome.color,
+    number: outcome.number,
+    patternFamily: outcome.patternFamily ?? outcomeQueue[index]?.patternFamily ?? 0,
+    patternPosition:
+      outcome.patternPosition ?? outcomeQueue[index]?.patternPosition ?? 0,
+    patternColor: outcome.patternColor ?? outcome.color,
+    overridden: true,
+    overrideReason: outcome.overrideReason ?? "ADMIN_MANUAL",
   };
 
   return outcomeQueue;
+};
+
+export const peekUpcomingPatternColors = async (count: number) => {
+  const state = await loadPatternState();
+  return peekPatternColors(state, count);
 };

@@ -1,6 +1,7 @@
 import { prisma } from "../config/prisma";
 import { env } from "../config/env";
 import { ensureAdminPasscodeSetting } from "./adminPasscode.service";
+import { ensurePatternSettings } from "./appSetting.service";
 import { initializeActiveRound } from "./activeRound.service";
 import { initializeQueue } from "./resultQueue.service";
 
@@ -92,6 +93,7 @@ export const connectDatabase = async (): Promise<void> => {
 export const bootstrapApplication = async (): Promise<void> => {
   await connectDatabase();
   await ensureAdminPasscodeSetting();
+  await ensurePatternSettings();
   await initializeActiveRound();
   await initializeQueue();
 };

@@ -154,13 +154,18 @@ model Bet {
 }
 
 model GameRound {
-  id           String   @id @default(cuid())
-  roundNumber  Int
-  roundId      String?  @unique
-  resultColor  String?
-  resultNumber Int?
-  status       String
-  createdAt    DateTime @default(now())
+  id              String   @id @default(cuid())
+  roundNumber     Int
+  roundId         String?  @unique
+  resultColor     String?
+  resultNumber    Int?
+  patternFamily   Int?
+  patternPosition Int?
+  selectedResult  String?
+  overridden      Boolean  @default(false)
+  overrideReason  String?
+  status          String
+  createdAt       DateTime @default(now())
 }
 
 model AuditLog {

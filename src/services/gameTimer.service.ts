@@ -1,13 +1,14 @@
 import {
   getQueue,
   publishResult,
-  refreshQueueHeadFromRisk,
+  refreshQueueHeadFromPattern,
 } from "./resultQueue.service";
-
 import {
   emitAdminQueueUpdated,
+  emitPatternChanged,
   emitProtectionModeAlert,
   emitPublishedResult,
+  emitResultGenerated,
   emitRoundUpdate,
   emitTimerUpdate,
 } from "../socket/socket";
@@ -15,6 +16,7 @@ import {
   buildRiskAnalysis,
   formatRiskAnalysisResponse,
 } from "./riskAnalysis.service";
+import { loadPatternState } from "./patternEngine.service";
 import { setCurrentTimer } from "./activeRound.service";
 import { savePublishedRound } from "./gameRound.service";
 
@@ -33,9 +35,9 @@ export const startGameTimer = () => {
 
       void (async () => {
         try {
-          const riskRefresh = await refreshQueueHeadFromRisk();
+          const patternRefresh = await refreshQueueHeadFromPattern();
 
-          if (riskRefresh.protectionMode) {
+          if (patternRefresh.protectionMode) {
             console.error(
               "Protection mode: no safe outcome. Round publish skipped."
             );
@@ -52,9 +54,20 @@ export const startGameTimer = () => {
 
           const currentResult = getQueue()[0];
           emitPublishedResult(currentResult);
+          emitResultGenerated({
+            result: currentResult.color,
+            overridden: currentResult.overridden ?? false,
+            overrideReason: currentResult.overrideReason,
+          });
           await savePublishedRound(currentResult);
 
           const updatedQueue = await publishResult();
+          const patternState = await loadPatternState();
+
+          emitPatternChanged({
+            family: patternState.family,
+            position: patternState.index,
+          });
 
           emitAdminQueueUpdated({
             current: updatedQueue[0],
