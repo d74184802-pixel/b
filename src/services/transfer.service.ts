@@ -90,8 +90,8 @@ export const canRolePerformTransfers = async (performerRole: Role) => {
 
 export const assertTransferAllowed = async (
   performerRole: Role,
-  fromUser: User,
-  toUser: User
+  fromUser: Pick<User, "id" | "role">,
+  toUser: Pick<User, "id" | "role">
 ) => {
   if (fromUser.id === toUser.id) {
     throw new TransferForbiddenError("Cannot transfer to the same account");

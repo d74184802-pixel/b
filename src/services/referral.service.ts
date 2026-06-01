@@ -1,5 +1,9 @@
 import { Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
+import {
+  getReferralEarningsSummary,
+  REFERRAL_COMMISSION_PLAN,
+} from "./referralCommission.service";
 
 const REFERRAL_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const REFERRAL_ACTIVATION_BALANCE = 100;
@@ -126,6 +130,8 @@ export const getReferralStatus = async (userId: string) => {
     where: { userId, amount: { gt: REFERRAL_ACTIVATION_BET_AMOUNT } },
   });
 
+  const earnings = await getReferralEarningsSummary(userId);
+
   return {
     referralCode: user.referralCode,
     referralCodeActive: user.referralCodeActive,
@@ -138,5 +144,7 @@ export const getReferralStatus = async (userId: string) => {
       hasQualifyingBet: qualifyingBetCount > 0,
     },
     canInviteOthers: user.referralCodeActive,
+    commissionPlan: REFERRAL_COMMISSION_PLAN,
+    earnings,
   };
 };

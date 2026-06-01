@@ -9,6 +9,38 @@ const DEFAULT_SYSTEM_BALANCE = 5000;
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
+type ReferralCommissionCreateData = {
+  betId: string;
+  referrerId: string;
+  referredUserId: string;
+  level: number;
+  betAmount: number;
+  feeAmount: number;
+  commission: number;
+};
+
+/** Typed access when IDE Prisma client is stale — run `npm run db:generate` after schema changes. */
+type ReferralCommissionDelegate = {
+  create(args: { data: ReferralCommissionCreateData }): Promise<unknown>;
+  aggregate(args: {
+    where: { referrerId: string };
+    _sum: { commission: true };
+    _count: true;
+  }): Promise<{ _sum: { commission: number | null }; _count: number }>;
+  groupBy(args: {
+    by: ["level"];
+    where: { referrerId: string };
+    _sum: { commission: true };
+    _count: true;
+  }): Promise<
+    Array<{ level: number; _sum: { commission: number | null }; _count: number }>
+  >;
+};
+
+const referralCommission = (client: DbClient): ReferralCommissionDelegate =>
+  (client as unknown as { referralCommission: ReferralCommissionDelegate })
+    .referralCommission;
+
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
 export async function getReferralUplines(
@@ -71,9 +103,10 @@ async function creditSystemWallet(
 /** Distribute 10% platform fee to up to 3 uplines; remainder to system wallet. */
 export async function distributeReferralCommission(
   tx: Prisma.TransactionClient,
-  userId: string,
-  betAmount: number
+  bet: { id: string; userId: string; amount: number }
 ): Promise<void> {
+  const { id: betId, userId, amount: betAmount } = bet;
+
   if (betAmount <= 0) {
     return;
   }
@@ -95,8 +128,72 @@ export async function distributeReferralCommission(
         where: { id: referrerId },
         data: { balance: { increment: amount } },
       });
+
+      await referralCommission(tx).create({
+        data: {
+          betId,
+          referrerId,
+          referredUserId: userId,
+          level: index + 1,
+          betAmount,
+          feeAmount: fee,
+          commission: amount,
+        },
+      });
     }
   }
 
   await creditSystemWallet(tx, systemShare);
+}
+
+export const REFERRAL_COMMISSION_PLAN = {
+  platformFeePercent: 10,
+  levels: [
+    { level: 1, feeSharePercent: 30, description: "Direct referral (your invite)" },
+    { level: 2, feeSharePercent: 20, description: "Their referral's bets" },
+    { level: 3, feeSharePercent: 10, description: "Third level in your chain" },
+  ],
+} as const;
+
+export async function getReferralEarningsSummary(referrerId: string) {
+  const rc = referralCommission(prisma);
+  const [totalAgg, byLevel] = await Promise.all([
+    rc.aggregate({
+      where: { referrerId },
+      _sum: { commission: true },
+      _count: true,
+    }),
+    rc.groupBy({
+      by: ["level"],
+      where: { referrerId },
+      _sum: { commission: true },
+      _count: true,
+    }),
+  ]);
+
+  const earningsByLevel = { level1: 0, level2: 0, level3: 0 };
+  const countsByLevel = { level1: 0, level2: 0, level3: 0 };
+
+  for (const row of byLevel) {
+    const amount = roundMoney(row._sum.commission ?? 0);
+    const count = row._count;
+
+    if (row.level === 1) {
+      earningsByLevel.level1 = amount;
+      countsByLevel.level1 = count;
+    } else if (row.level === 2) {
+      earningsByLevel.level2 = amount;
+      countsByLevel.level2 = count;
+    } else if (row.level === 3) {
+      earningsByLevel.level3 = amount;
+      countsByLevel.level3 = count;
+    }
+  }
+
+  return {
+    totalEarned: roundMoney(totalAgg._sum.commission ?? 0),
+    commissionCount: totalAgg._count,
+    earningsByLevel,
+    countsByLevel,
+  };
 }

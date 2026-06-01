@@ -66,7 +66,11 @@ export const settleBetsForOutcome = async (
         data: { status, winAmount },
       });
 
-      await distributeReferralCommission(tx, bet.userId, bet.amount);
+      await distributeReferralCommission(tx, {
+        id: bet.id,
+        userId: bet.userId,
+        amount: bet.amount,
+      });
 
       if (winAmount > 0) {
         await tx.user.update({

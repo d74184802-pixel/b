@@ -51,6 +51,66 @@ export const getTransferAccess = async (req: AuthRequest, res: Response) => {
   }
 };
 
+export const lookupTransferRecipient = async (req: AuthRequest, res: Response) => {
+  try {
+    const performerId = req.user?.userId;
+    const performerRole = req.user?.role as Role | undefined;
+    const toUserId = typeof req.params.userId === "string" ? req.params.userId.trim() : "";
+
+    if (!performerId || !performerRole) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    if (!toUserId) {
+      return res.status(400).json({ message: "Recipient user ID is required" });
+    }
+
+    const canTransfer = await canRolePerformTransfers(performerRole);
+
+    if (!canTransfer) {
+      return res.status(403).json({
+        message: "Your role is not allowed to perform transfers",
+      });
+    }
+
+    const fromUser = await prisma.user.findUnique({
+      where: { id: performerId },
+      select: { id: true, name: true, phone: true, role: true, balance: true },
+    });
+
+    if (!fromUser) {
+      return res.status(404).json({ message: "Your account was not found" });
+    }
+
+    const toUser = await prisma.user.findUnique({
+      where: { id: toUserId },
+      select: { id: true, name: true, phone: true, role: true, balance: true },
+    });
+
+    if (!toUser) {
+      return res.status(404).json({ message: "Recipient not found" });
+    }
+
+    if (toUser.id === fromUser.id) {
+      return res.status(400).json({ message: "Cannot transfer to your own account" });
+    }
+
+    try {
+      await assertTransferAllowed(performerRole, fromUser, toUser);
+    } catch (error) {
+      if (error instanceof TransferForbiddenError) {
+        return res.status(403).json({ message: error.message });
+      }
+
+      throw error;
+    }
+
+    return res.json({ user: toUser });
+  } catch {
+    return res.status(500).json({ message: "Server Error" });
+  }
+};
+
 export const createTransfer = async (req: AuthRequest, res: Response) => {
   try {
     const performerId = req.user?.userId;
@@ -78,6 +138,12 @@ export const createTransfer = async (req: AuthRequest, res: Response) => {
     }
 
     const { fromUserId, toUserId, amount, note } = parsed.data;
+
+    if (fromUserId !== performerId) {
+      return res.status(403).json({
+        message: "Transfers must be sent from your own account",
+      });
+    }
 
     const [fromUser, toUser] = await Promise.all([
       prisma.user.findUnique({ where: { id: fromUserId } }),
