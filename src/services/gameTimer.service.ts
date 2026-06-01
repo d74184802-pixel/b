@@ -3,6 +3,7 @@ import {
   publishResult,
   refreshQueueHeadFromPattern,
 } from "./resultQueue.service";
+import { withOutcomeColors } from "../utils/resultEngine";
 import {
   emitAdminQueueUpdated,
   emitPatternChanged,
@@ -142,8 +143,8 @@ export const startGameTimer = () => {
         });
 
         emitAdminQueueUpdated({
-          current: updatedQueue[0],
-          nextFive: updatedQueue.slice(1, 6),
+          current: withOutcomeColors(updatedQueue[0]),
+          nextFive: updatedQueue.slice(1, 6).map(withOutcomeColors),
         });
       } catch (error) {
         console.error("Failed to publish game round", error);

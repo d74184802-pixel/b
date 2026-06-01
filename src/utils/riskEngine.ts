@@ -4,6 +4,7 @@ import {
   getColorFromNumber,
   numbersForColor,
   outcomeFromColor,
+  outcomeFromNumber,
   RoundOutcome,
 } from "./resultEngine";
 import { applyWinFee } from "./winFee";
@@ -172,14 +173,37 @@ export const calculateColorOutcomeRisk = (
   };
 };
 
+export const analyzeAllNumberOutcomes = (
+  systemBalance: number,
+  minimumReserve: number,
+  bets: RiskBetInput[]
+): OutcomeRiskResult[] => {
+  const outcomes: OutcomeRiskResult[] = [];
+
+  for (let number = 0; number <= 9; number += 1) {
+    const roundOutcome = outcomeFromNumber(number);
+    const { analysis } = isOutcomeSafe(
+      systemBalance,
+      minimumReserve,
+      bets,
+      roundOutcome
+    );
+    outcomes.push(analysis);
+  }
+
+  return outcomes;
+};
+
 export const analyzeHouseRisk = (
   systemBalance: number,
   minimumReserve: number,
   bets: RiskBetInput[]
 ): RiskEngineResult => {
   const betTotals = aggregateBetExposure(bets);
-  const outcomes = (["GREEN", "RED", "VIOLET"] as GameColor[]).map((color) =>
-    calculateColorOutcomeRisk(systemBalance, minimumReserve, bets, color)
+  const outcomes = analyzeAllNumberOutcomes(
+    systemBalance,
+    minimumReserve,
+    bets
   );
 
   const safeOutcomes = outcomes.filter((outcome) => outcome.safe);

@@ -18,6 +18,7 @@ import {
   buildRiskAnalysis,
   ensureSystemWallet,
   evaluateAdminOutcomeOverride,
+  formatOutcomeRisk,
   formatRiskAnalysisResponse,
 } from "../services/riskAnalysis.service";
 import {
@@ -25,7 +26,11 @@ import {
   loadPatternState,
 } from "../services/patternEngine.service";
 import { getPatternAnalytics } from "../services/patternAnalytics.service";
-import { normalizeColor, outcomeFromColor } from "../utils/resultEngine";
+import {
+  normalizeColor,
+  outcomeFromColor,
+  withOutcomeColors,
+} from "../utils/resultEngine";
 
 export const getSystemWallet = async (_req: AuthRequest, res: Response) => {
   try {
@@ -80,8 +85,8 @@ export const getUpcomingResults = async (_req: AuthRequest, res: Response) => {
     const pattern = await getPatternAdminSnapshot();
 
     res.json({
-      current: queue[0],
-      nextFive: queue.slice(1, 6),
+      current: withOutcomeColors(queue[0]),
+      nextFive: queue.slice(1, 6).map(withOutcomeColors),
       pattern,
       risk: formatRiskAnalysisResponse(analysis),
       protectionMode: analysis.protectionMode,
@@ -117,8 +122,8 @@ export const editUpcomingResult = async (req: AuthRequest, res: Response) => {
     });
 
     emitAdminQueueUpdated({
-      current: updated[0],
-      nextFive: updated.slice(1, 6),
+      current: withOutcomeColors(updated[0]),
+      nextFive: updated.slice(1, 6).map(withOutcomeColors),
     });
 
     await logAudit({
@@ -135,8 +140,8 @@ export const editUpcomingResult = async (req: AuthRequest, res: Response) => {
 
     res.json({
       message: "Outcome updated",
-      queue: updated,
-      risk: overrideCheck.analysis,
+      queue: updated.map(withOutcomeColors),
+      risk: formatOutcomeRisk(overrideCheck.analysis),
       safe: overrideCheck.safe,
       warning: overrideCheck.warning,
     });
@@ -190,8 +195,8 @@ export const publishUpcomingResult = async (req: AuthRequest, res: Response) => 
     });
 
     emitAdminQueueUpdated({
-      current: updatedQueue[0],
-      nextFive: updatedQueue.slice(1, 6),
+      current: withOutcomeColors(updatedQueue[0]),
+      nextFive: updatedQueue.slice(1, 6).map(withOutcomeColors),
     });
 
     await logAudit({

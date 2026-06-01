@@ -111,3 +111,25 @@ export const toPublicResult = (outcome: RoundOutcome) => ({
   number: outcome.number,
   result: outcome.color,
 });
+
+/** Admin UI chips: 0/5 show dual colors; others use the winning color. */
+export const colorsForOutcomeDisplay = (
+  outcome: Pick<RoundOutcome, "color" | "number">
+): GameColor[] => {
+  if (outcome.number === 0) {
+    return ["RED", "VIOLET"];
+  }
+
+  if (outcome.number === 5) {
+    return ["GREEN", "VIOLET"];
+  }
+
+  return [outcome.color];
+};
+
+export const withOutcomeColors = <T extends Pick<RoundOutcome, "color" | "number">>(
+  outcome: T
+): T & { colors: GameColor[] } => ({
+  ...outcome,
+  colors: colorsForOutcomeDisplay(outcome),
+});

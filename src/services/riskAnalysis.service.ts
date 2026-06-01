@@ -9,7 +9,12 @@ import {
   type RiskBetInput,
   type RiskEngineResult,
 } from "../utils/riskEngine";
-import { outcomeFromColor, RoundOutcome } from "../utils/resultEngine";
+import {
+  colorsForOutcomeDisplay,
+  outcomeFromColor,
+  RoundOutcome,
+  withOutcomeColors,
+} from "../utils/resultEngine";
 import {
   APP_SETTING_KEYS,
   DEFAULT_MINIMUM_SYSTEM_RESERVE,
@@ -178,6 +183,11 @@ export const applySystemWalletSettlement = async (
   });
 };
 
+export const formatOutcomeRisk = (outcome: RiskEngineResult["outcomes"][number]) => ({
+  ...outcome,
+  colors: colorsForOutcomeDisplay(outcome),
+});
+
 export const formatRiskAnalysisResponse = (
   analysis: RiskEngineResult & { roundId: string }
 ) => ({
@@ -189,14 +199,18 @@ export const formatRiskAnalysisResponse = (
     RED: analysis.betTotals.RED,
     GREEN: analysis.betTotals.GREEN,
     VIOLET: analysis.betTotals.VIOLET,
-    numbers: analysis.betTotals.numbers,
+    numbers: analysis.betTotals.numbers ?? Array(10).fill(0),
   },
-  safeOutcomes: analysis.safeOutcomes,
-  unsafeOutcomes: analysis.unsafeOutcomes,
-  recommendedOutcome: analysis.recommendedOutcome,
+  safeOutcomes: analysis.safeOutcomes.map(formatOutcomeRisk),
+  unsafeOutcomes: analysis.unsafeOutcomes.map(formatOutcomeRisk),
+  recommendedOutcome: analysis.recommendedOutcome
+    ? formatOutcomeRisk(analysis.recommendedOutcome)
+    : null,
   protectionMode: analysis.protectionMode,
-  outcomes: analysis.outcomes,
+  outcomes: analysis.outcomes.map(formatOutcomeRisk),
 });
+
+export { withOutcomeColors };
 
 export const evaluateAdminOutcomeOverride = async (outcome: RoundOutcome) => {
   const wallet = await ensureSystemWallet();
