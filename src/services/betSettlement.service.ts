@@ -3,6 +3,7 @@ import { prisma } from "../config/prisma";
 import { Outcome } from "./resultQueue.service";
 import { getActiveRoundId } from "./activeRound.service";
 import { checkAndActivateReferralCode } from "./referral.service";
+import { distributeReferralCommission } from "./referralCommission.service";
 import { GameColor } from "../utils/resultEngine";
 
 const COLOR_MULTIPLIERS: Record<GameColor, number> = {
@@ -64,6 +65,8 @@ export const settleBetsForOutcome = async (
         where: { id: bet.id },
         data: { status, winAmount },
       });
+
+      await distributeReferralCommission(tx, bet.userId, bet.amount);
 
       if (winAmount > 0) {
         await tx.user.update({
