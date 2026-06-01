@@ -4,7 +4,11 @@ import { Role } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
-import { signAccessToken } from "../utils/security/jwt";
+import {
+  issueUserAccessToken,
+  reissueAdminVerifiedToken,
+  revokeUserSession,
+} from "../services/authSession.service";
 import { verifyAdminPasscode } from "../services/adminPasscode.service";
 import { passwordSchema } from "../utils/security/password";
 import { logAudit, logLoginAttempt } from "../services/audit.service";
@@ -133,7 +137,7 @@ export const login = async (req: Request, res: Response) => {
 
     const isAdmin = user.role === Role.ADMIN;
 
-    const token = signAccessToken({
+    const token = await issueUserAccessToken({
       userId: user.id,
       role: user.role,
       adminVerified: isAdmin ? false : undefined,
@@ -160,6 +164,8 @@ export const logout = async (req: AuthRequest, res: Response) => {
   if (!req.user?.userId) {
     return res.status(401).json({ message: "Unauthorized" });
   }
+
+  await revokeUserSession(req.user.userId);
 
   const user = await prisma.user.findUnique({
     where: { id: req.user.userId },
@@ -264,11 +270,14 @@ export const verifyAdminPasscodeHandler = async (
       return res.status(403).json({ message: "Admin only" });
     }
 
-    const token = signAccessToken({
+    const token = await reissueAdminVerifiedToken({
       userId: user.id,
       role: user.role,
-      adminVerified: true,
     });
+
+    if (!token) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
 
     await logAudit({
       req,

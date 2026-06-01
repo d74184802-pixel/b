@@ -4,7 +4,7 @@ import { OtpType, Role } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
-import { signAccessToken } from "../utils/security/jwt";
+import { issueUserAccessToken } from "../services/authSession.service";
 import { passwordSchema } from "../utils/security/password";
 import { buildOtpOnlyEmail, hashOtpOnlyPassword } from "../utils/otp/otpOnlyUser";
 import { logLoginAttempt } from "../services/audit.service";
@@ -204,7 +204,7 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
     await clearOtpSendCooldown(phone, OtpType.REGISTRATION);
     await clearOtpSendCooldown(phone, OtpType.LOGIN);
 
-    const token = signAccessToken({
+    const token = await issueUserAccessToken({
       userId: user.id,
       role: user.role,
     });
@@ -308,7 +308,7 @@ export const verifyLoginOtp = async (req: AuthRequest, res: Response) => {
 
     const isAdmin = loggedInUser.role === Role.ADMIN;
 
-    const token = signAccessToken({
+    const token = await issueUserAccessToken({
       userId: loggedInUser.id,
       role: loggedInUser.role,
       adminVerified: isAdmin ? false : undefined,

@@ -5,6 +5,7 @@ import { env } from "../../config/env";
 export type JwtPayload = {
   userId: string;
   role: Role;
+  tokenVersion: number;
   adminVerified?: boolean;
 };
 
@@ -39,12 +40,22 @@ export const verifyAccessToken = (token: string): JwtPayload => {
     throw new Error("INVALID_TOKEN_ROLE");
   }
 
+  if (
+    !("tokenVersion" in decoded) ||
+    typeof decoded.tokenVersion !== "number" ||
+    !Number.isInteger(decoded.tokenVersion) ||
+    decoded.tokenVersion < 0
+  ) {
+    throw new Error("INVALID_TOKEN_VERSION");
+  }
+
   const adminVerified =
     "adminVerified" in decoded && decoded.adminVerified === true;
 
   return {
     userId: decoded.userId,
     role: decoded.role as Role,
+    tokenVersion: decoded.tokenVersion,
     adminVerified,
   };
 };

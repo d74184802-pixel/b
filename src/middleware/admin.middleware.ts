@@ -1,10 +1,13 @@
 import { Response, NextFunction } from "express";
 import { Role } from "@prisma/client";
-import { prisma } from "../config/prisma";
 import {
   extractBearerToken,
   verifyAccessToken,
 } from "../utils/security/jwt";
+import {
+  sessionRevokedResponse,
+  validateActiveSession,
+} from "../services/authSession.service";
 import type { AuthRequest } from "./auth.middleware";
 
 export const adminMiddleware = async (
@@ -32,18 +35,24 @@ export const adminMiddleware = async (
       });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-      select: { id: true, role: true },
-    });
+    const session = await validateActiveSession(decoded);
 
-    if (!user || user.role !== Role.ADMIN) {
+    if (!session.ok) {
+      if (session.reason === "revoked") {
+        return res.status(401).json(sessionRevokedResponse());
+      }
+
+      return res.status(401).json({ message: "Invalid token" });
+    }
+
+    if (session.user.role !== Role.ADMIN) {
       return res.status(403).json({ message: "Admin only" });
     }
 
     req.user = {
-      userId: user.id,
-      role: user.role,
+      userId: session.user.userId,
+      role: session.user.role,
+      tokenVersion: decoded.tokenVersion,
       adminVerified: true,
     };
 

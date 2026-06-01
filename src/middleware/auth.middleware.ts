@@ -1,11 +1,14 @@
 import { Response, NextFunction } from "express";
 import { Agent, Role } from "@prisma/client";
-import { prisma } from "../config/prisma";
 import {
   extractBearerToken,
   JwtPayload,
   verifyAccessToken,
 } from "../utils/security/jwt";
+import {
+  sessionRevokedResponse,
+  validateActiveSession,
+} from "../services/authSession.service";
 import type { Request } from "express";
 import type { SecurePlaceBetBody } from "../validators/bet.validator";
 
@@ -29,24 +32,21 @@ export const authMiddleware = async (
     }
 
     const decoded = verifyAccessToken(token);
+    const session = await validateActiveSession(decoded);
 
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-      select: { id: true, role: true },
-    });
+    if (!session.ok) {
+      if (session.reason === "revoked") {
+        return res.status(401).json(sessionRevokedResponse());
+      }
 
-    if (!user) {
-      return res.status(401).json({ message: "Invalid token" });
-    }
-
-    if (user.role !== decoded.role) {
       return res.status(401).json({ message: "Invalid token" });
     }
 
     req.user = {
-      userId: user.id,
-      role: user.role,
-      adminVerified: decoded.adminVerified === true,
+      userId: session.user.userId,
+      role: session.user.role,
+      tokenVersion: decoded.tokenVersion,
+      adminVerified: session.user.adminVerified,
     };
 
     next();
@@ -55,8 +55,8 @@ export const authMiddleware = async (
   }
 };
 
-/** JWT-only auth for high-frequency Aviator actions (skips per-request DB user lookup). */
-export const aviatorAuthMiddleware = (
+/** Aviator bet/cashout — same single-session check as authMiddleware. */
+export const aviatorAuthMiddleware = async (
   req: AuthRequest,
   res: Response,
   next: NextFunction
@@ -69,10 +69,21 @@ export const aviatorAuthMiddleware = (
     }
 
     const decoded = verifyAccessToken(token);
+    const session = await validateActiveSession(decoded);
+
+    if (!session.ok) {
+      if (session.reason === "revoked") {
+        return res.status(401).json(sessionRevokedResponse());
+      }
+
+      return res.status(401).json({ message: "Invalid token" });
+    }
+
     req.user = {
-      userId: decoded.userId,
-      role: decoded.role,
-      adminVerified: decoded.adminVerified === true,
+      userId: session.user.userId,
+      role: session.user.role,
+      tokenVersion: decoded.tokenVersion,
+      adminVerified: session.user.adminVerified,
     };
 
     next();
@@ -95,7 +106,19 @@ export const optionalAuthMiddleware = async (
     }
 
     const decoded = verifyAccessToken(token);
-    req.user = decoded;
+    const session = await validateActiveSession(decoded);
+
+    if (!session.ok) {
+      next();
+      return;
+    }
+
+    req.user = {
+      userId: session.user.userId,
+      role: session.user.role,
+      tokenVersion: decoded.tokenVersion,
+      adminVerified: session.user.adminVerified,
+    };
     next();
   } catch {
     next();

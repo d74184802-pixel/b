@@ -12,6 +12,7 @@ import {
   setAgentPresenceChangeHandler,
 } from "../services/agentPresence.service";
 import { verifyAccessToken } from "../utils/security/jwt";
+import { validateActiveSession } from "../services/authSession.service";
 import type { AgentPendingRequestPayload } from "../utils/agentPendingPayload";
 import { getActiveRoundPayload } from "../services/activeRound.service";
 import type { Outcome } from "../services/resultQueue.service";
@@ -60,27 +61,23 @@ export const initializeSocket = (socketIO: Server) => {
       }
 
       const decoded = verifyAccessToken(token);
+      const session = await validateActiveSession(decoded);
 
-      const user = await prisma.user.findUnique({
-        where: { id: decoded.userId },
-        select: { id: true, role: true },
-      });
-
-      if (!user || user.role !== decoded.role) {
+      if (!session.ok) {
         return next(new Error("Unauthorized"));
       }
 
       const socketUser: SocketUser = {
-        userId: user.id,
-        role: user.role,
+        userId: session.user.userId,
+        role: session.user.role,
       };
 
       socket.data.user = socketUser;
       socket.join(SOCKET_ROOMS.public);
-      socket.join(`user:${user.id}`);
-      socket.join(walletRoom(user.id));
+      socket.join(`user:${session.user.userId}`);
+      socket.join(walletRoom(session.user.userId));
 
-      if (user.role === Role.ADMIN && decoded.adminVerified) {
+      if (session.user.role === Role.ADMIN && session.user.adminVerified) {
         socket.join(SOCKET_ROOMS.admin);
       }
 
