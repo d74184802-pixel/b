@@ -56,6 +56,40 @@ const handleOtpSendFailure = (res: Response, error: unknown) => {
   }
 
   if (error instanceof Fast2SmsError) {
+    if (error.isAuthError) {
+      console.error("[OTP] Fast2SMS authentication failed — check authorization key in fast2sms.service.ts");
+      return res.status(503).json({
+        message:
+          process.env.NODE_ENV === "production"
+            ? "Unable to send OTP right now. Please try again later."
+            : "SMS provider rejected the API key. Update FAST2SMS_AUTHORIZATION_KEY in src/services/fast2sms.service.ts.",
+      });
+    }
+
+    if (error.isSenderError) {
+      console.error(
+        `[OTP] Fast2SMS invalid sender — FAST2SMS_SENDER_ID="${process.env.FAST2SMS_SENDER_ID ?? "WMNSE"}" is not approved on this account. Use an approved DLT Sender ID from the Fast2SMS dashboard.`
+      );
+      return res.status(503).json({
+        message:
+          process.env.NODE_ENV === "production"
+            ? "Unable to send OTP right now. Please try again later."
+            : `Invalid sender ID "${process.env.FAST2SMS_SENDER_ID ?? "WMNSE"}". Set FAST2SMS_SENDER_ID in .env to your approved DLT sender (Fast2SMS → DLT Manager).`,
+      });
+    }
+
+    if (error.isTemplateError) {
+      console.error(
+        `[OTP] Fast2SMS invalid DLT template — check FAST2SMS_DLT_MESSAGE_ID="${process.env.FAST2SMS_DLT_MESSAGE_ID ?? "62"}" matches an approved template on this account.`
+      );
+      return res.status(503).json({
+        message:
+          process.env.NODE_ENV === "production"
+            ? "Unable to send OTP right now. Please try again later."
+            : `Invalid DLT template ID. Set FAST2SMS_DLT_MESSAGE_ID in .env to your approved template ID (Fast2SMS → DLT Manager).`,
+      });
+    }
+
     return res.status(400).json({ message: error.message });
   }
 

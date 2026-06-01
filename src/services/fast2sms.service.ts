@@ -3,8 +3,12 @@ import bcrypt from "bcrypt";
 import { env } from "../config/env";
 import { normalizePhone } from "../utils/otp/normalizePhone";
 
-const FAST2SMS_BULK_URL = "https://www.fast2sms.com/dev/bulkV2";
 const OTP_HASH_ROUNDS = 10;
+const SMS_SUCCESS_MESSAGE = "SMS sent successfully.";
+
+/** Fast2SMS Dev API authorization (paired with DLT sender WMNSE + template 62). */
+const FAST2SMS_AUTHORIZATION_KEY =
+  "fauGbYv6WbR123eoV70t5wJXpUldmFuzkQPZsxnBIKi9gOHk8qguTAnRX0skoh4HaJZ3OEiv6FPBQYyu";
 
 type Fast2SmsResponse = {
   return?: boolean;
@@ -14,9 +18,38 @@ type Fast2SmsResponse = {
 };
 
 export class Fast2SmsError extends Error {
-  constructor(message: string) {
+  readonly statusCode?: number;
+
+  constructor(message: string, statusCode?: number) {
     super(message);
     this.name = "Fast2SmsError";
+    this.statusCode = statusCode;
+  }
+
+  get isAuthError(): boolean {
+    return (
+      this.statusCode === 412 ||
+      /invalid authentication/i.test(this.message) ||
+      /authorization key/i.test(this.message)
+    );
+  }
+
+  get isSenderError(): boolean {
+    return (
+      this.statusCode === 406 ||
+      /invalid sender/i.test(this.message)
+    );
+  }
+
+  get isTemplateError(): boolean {
+    return (
+      /invalid message/i.test(this.message) ||
+      /template/i.test(this.message)
+    );
+  }
+
+  get isConfigError(): boolean {
+    return this.isAuthError || this.isSenderError || this.isTemplateError;
   }
 }
 
@@ -25,50 +58,60 @@ export type SendOtpResult = {
   otpHash: string;
 };
 
-function formatOtpMessage(otp: string): string {
-  const template =
-    process.env.FAST2SMS_OTP_MESSAGE?.trim() ??
-    "Your BigWin OTP is {otp}. Valid for 5 minutes. Do not share with anyone.";
-  return template.replace(/\{otp\}/g, otp);
+function extractResponseMessage(data: Fast2SmsResponse): string {
+  if (typeof data.message === "string" && data.message.trim()) {
+    return data.message.trim();
+  }
+  if (Array.isArray(data.message) && data.message[0]) {
+    return String(data.message[0]).trim();
+  }
+  return "";
 }
 
 function extractErrorMessage(data: Fast2SmsResponse): string {
-  if (typeof data.message === "string" && data.message.trim()) {
-    return data.message;
+  const message = extractResponseMessage(data);
+  return message || "Failed to send OTP SMS";
+}
+
+function isSmsSentSuccessfully(data: Fast2SmsResponse): boolean {
+  if (data.return === true) {
+    return true;
   }
-  if (Array.isArray(data.message) && data.message[0]) {
-    return data.message[0];
-  }
-  return "Failed to send OTP SMS";
+
+  return extractResponseMessage(data) === SMS_SUCCESS_MESSAGE;
 }
 
 /**
- * Fast2SMS Quick SMS — no DLT registration required.
- * @see https://docs.fast2sms.com/reference/quick-sms.md
+ * Fast2SMS DLT route — registered template with OTP variable.
+ * @see https://docs.fast2sms.com/reference/send-sms-dlt.md
  */
 export async function sendOtpViaFast2Sms(phone: string): Promise<SendOtpResult> {
-  const apiKey = env.fast2smsApiKey();
   const otp = String(randomInt(100_000, 999_999));
   const numbers = normalizePhone(phone);
-  const message = formatOtpMessage(otp);
+
+  const body = {
+    route: "dlt",
+    sender_id: env.fast2smsSenderId(),
+    message: env.fast2smsDltMessageId(),
+    variables_values: `${otp}|`,
+    flash: 0,
+    numbers,
+  };
 
   if (env.nodeEnv !== "production") {
-    console.info(`[OTP] Fast2SMS Quick SMS (route=q) → ${numbers}`);
+    console.info(
+      `[OTP] Fast2SMS DLT → ${numbers} (sender=${body.sender_id}, template=${body.message})`
+    );
   }
 
-  const response = await fetch(FAST2SMS_BULK_URL, {
+  const response = await fetch(env.fast2smsApiUrl(), {
     method: "POST",
     headers: {
-      authorization: apiKey,
-      "Content-Type": "application/json",
+      authorization: FAST2SMS_AUTHORIZATION_KEY,
+      "content-type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify({
-      route: "q",
-      message,
-      numbers,
-      flash: "0",
-    }),
+    body: JSON.stringify(body),
   });
 
   let data: Fast2SmsResponse;
@@ -78,8 +121,11 @@ export async function sendOtpViaFast2Sms(phone: string): Promise<SendOtpResult> 
     throw new Fast2SmsError("Invalid response from SMS provider");
   }
 
-  if (!response.ok || data.return !== true) {
-    throw new Fast2SmsError(extractErrorMessage(data));
+  if (!response.ok || !isSmsSentSuccessfully(data)) {
+    if (env.nodeEnv !== "production") {
+      console.warn("[OTP] Fast2SMS DLT response:", JSON.stringify(data));
+    }
+    throw new Fast2SmsError(extractErrorMessage(data), data.status_code);
   }
 
   const sessionId = data.request_id ?? randomUUID();

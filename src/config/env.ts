@@ -38,14 +38,17 @@ export const env = {
   forceHttps: process.env.FORCE_HTTPS === "true",
   requestTimeoutMs: Number(process.env.REQUEST_TIMEOUT_MS ?? 30_000),
   isProduction: process.env.NODE_ENV === "production",
-  /** Fast2SMS Dev API authorization key */
-  fast2smsApiKey: () => requireEnv("FAST2SMS_API_KEY"),
+  fast2smsApiUrl: () => requireEnv("FAST2SMS_API_URL"),
+  fast2smsSenderId: () => requireEnv("FAST2SMS_SENDER_ID"),
+  fast2smsDltMessageId: () => requireEnv("FAST2SMS_DLT_MESSAGE_ID"),
 };
 
 export const validateSecurityEnv = (): void => {
   env.jwtSecret();
   env.databaseUrl();
-  env.fast2smsApiKey();
+  env.fast2smsApiUrl();
+  env.fast2smsSenderId();
+  env.fast2smsDltMessageId();
 
   const secretLength = env.jwtSecret().length;
 
@@ -55,5 +58,7 @@ export const validateSecurityEnv = (): void => {
     );
   }
 
-  console.info("[OTP] SMS provider: Fast2SMS Quick SMS (route=q, no DLT)");
+  console.info(
+    `[OTP] SMS provider: Fast2SMS DLT (${env.fast2smsApiUrl()}, sender=${env.fast2smsSenderId()}, template=${env.fast2smsDltMessageId()})`
+  );
 };
