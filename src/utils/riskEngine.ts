@@ -6,6 +6,7 @@ import {
   outcomeFromColor,
   RoundOutcome,
 } from "./resultEngine";
+import { applyWinFee } from "./winFee";
 
 export type RiskBetInput = {
   type: BetType;
@@ -94,18 +95,17 @@ export const calculateBetPayout = (
     const normalized = bet.color.toUpperCase() as GameColor;
 
     if (normalized === outcome.color) {
-      return bet.amount * (COLOR_MULTIPLIERS[normalized] ?? 0);
+      const gross = bet.amount * (COLOR_MULTIPLIERS[normalized] ?? 0);
+      return applyWinFee(gross).netPayout;
     }
 
     return 0;
   }
 
   if (bet.type === BetType.NUMBER && bet.number === outcome.number) {
-    if (outcome.color === "VIOLET") {
-      return bet.amount * 4.5;
-    }
-
-    return bet.amount * 9;
+    const gross =
+      outcome.color === "VIOLET" ? bet.amount * 4.5 : bet.amount * 9;
+    return applyWinFee(gross).netPayout;
   }
 
   return 0;

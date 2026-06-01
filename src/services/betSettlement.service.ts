@@ -5,6 +5,8 @@ import { getActiveRoundId } from "./activeRound.service";
 import { checkAndActivateReferralCode } from "./referral.service";
 import { distributeReferralCommission } from "./referralCommission.service";
 import { GameColor } from "../utils/resultEngine";
+import { applyWinFee } from "../utils/winFee";
+import { creditSystemWallet } from "./referralCommission.service";
 
 const COLOR_MULTIPLIERS: Record<GameColor, number> = {
   RED: 2,
@@ -58,12 +60,13 @@ export const settleBetsForOutcome = async (
 
   await prisma.$transaction(async (tx) => {
     for (const bet of pendingBets) {
-      const winAmount = calculateWinAmount(bet, outcome);
-      const status = winAmount > 0 ? "WIN" : "LOSS";
+      const grossWin = calculateWinAmount(bet, outcome);
+      const { netPayout, fee } = applyWinFee(grossWin);
+      const status = grossWin > 0 ? "WIN" : "LOSS";
 
       await tx.bet.update({
         where: { id: bet.id },
-        data: { status, winAmount },
+        data: { status, winAmount: netPayout },
       });
 
       await distributeReferralCommission(tx, {
@@ -72,11 +75,12 @@ export const settleBetsForOutcome = async (
         amount: bet.amount,
       });
 
-      if (winAmount > 0) {
+      if (netPayout > 0) {
         await tx.user.update({
           where: { id: bet.userId },
-          data: { balance: { increment: winAmount } },
+          data: { balance: { increment: netPayout } },
         });
+        await creditSystemWallet(tx, fee);
       }
     }
   });

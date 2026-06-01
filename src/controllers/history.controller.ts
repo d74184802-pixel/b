@@ -70,6 +70,7 @@ export const getUserBetHistory = async (req: AuthRequest, res: Response) => {
     ]);
 
     return res.json({
+      game: "color",
       bets: bets.map(formatBet),
       pagination: buildPagination(page, limit, total),
     });

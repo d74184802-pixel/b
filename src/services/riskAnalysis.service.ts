@@ -1,4 +1,6 @@
 import { prisma } from "../config/prisma";
+import { applyWinFee } from "../utils/winFee";
+import { calculatePlatformFee } from "./referralCommission.service";
 import { getActiveRoundId } from "./activeRound.service";
 import type { Outcome } from "./resultQueue.service";
 import {
@@ -123,11 +125,10 @@ export const applySystemWalletSettlement = async (
       return wallet.balance;
     }
 
-    let winningPayout = 0;
-    let losingBets = 0;
+    let houseDelta = 0;
 
     for (const bet of bets) {
-      const win =
+      const grossWin =
         bet.type === "COLOR" && bet.color?.toUpperCase() === outcome.color
           ? bet.amount *
             (outcome.color === "VIOLET" ? 1.5 : outcome.color === "RED" ? 2 : 2)
@@ -135,14 +136,14 @@ export const applySystemWalletSettlement = async (
             ? bet.amount * (outcome.color === "VIOLET" ? 4.5 : 9)
             : 0;
 
-      if (win > 0) {
-        winningPayout += win;
-      } else {
-        losingBets += bet.amount;
-      }
+      const platformFee = calculatePlatformFee(bet.amount);
+      const netPayout = grossWin > 0 ? applyWinFee(grossWin).netPayout : 0;
+
+      // Stake in, winner paid out, 10% platform fee reserved (referral split runs in settleBets).
+      houseDelta += bet.amount - netPayout - platformFee;
     }
 
-    const remainingBalance = wallet.balance + losingBets - winningPayout;
+    const remainingBalance = wallet.balance + houseDelta;
 
     if (remainingBalance < 0) {
       throw new Error(
@@ -150,7 +151,19 @@ export const applySystemWalletSettlement = async (
       );
     }
 
-    if (winningPayout > 0 && remainingBalance < minimumReserve) {
+    const totalNetPayout = bets.reduce((sum, bet) => {
+      const grossWin =
+        bet.type === "COLOR" && bet.color?.toUpperCase() === outcome.color
+          ? bet.amount *
+            (outcome.color === "VIOLET" ? 1.5 : outcome.color === "RED" ? 2 : 2)
+          : bet.type === "NUMBER" && bet.number === outcome.number
+            ? bet.amount * (outcome.color === "VIOLET" ? 4.5 : 9)
+            : 0;
+
+      return sum + (grossWin > 0 ? applyWinFee(grossWin).netPayout : 0);
+    }, 0);
+
+    if (totalNetPayout > 0 && remainingBalance < minimumReserve) {
       throw new Error(
         "Cannot settle system wallet: outcome would breach minimum reserve"
       );

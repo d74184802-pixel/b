@@ -17,6 +17,9 @@ import { getActiveRoundPayload } from "../services/activeRound.service";
 import type { Outcome } from "../services/resultQueue.service";
 import { toPublicResult } from "../utils/resultEngine";
 import { captureActiveRoundSnapshot } from "../services/activeRound.service";
+import { AVIATOR_SOCKET_ROOM } from "./aviatorSocket";
+import { getCachedAviatorRound } from "../services/aviator/aviatorCache.service";
+import { toPublicRound } from "../utils/aviator/aviatorPresentation";
 
 let io: Server;
 
@@ -103,6 +106,16 @@ export const initializeSocket = (socketIO: Server) => {
 
       if (user?.userId) {
         socket.join(walletRoom(user.userId));
+      }
+    });
+
+    socket.on("aviator:join", () => {
+      socket.join(AVIATOR_SOCKET_ROOM);
+
+      const round = getCachedAviatorRound();
+
+      if (round) {
+        socket.emit("aviator:round", toPublicRound(round));
       }
     });
 

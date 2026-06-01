@@ -59,6 +59,7 @@ model User {
   referrals           User[] @relation("UserReferrals")
   agentProfile        Agent?
   referralCommissions ReferralCommission[] @relation("ReferrerCommissions")
+  aviatorBets         AviatorBet[]
 }
 
 model Agent {
@@ -225,6 +226,43 @@ model OtpVerification {
   createdAt    DateTime  @default(now())
 
   @@index([phone, otpType, verified, createdAt])
+}
+
+model AviatorRound {
+  id              String    @id
+  roundNumber     Int       @unique
+  phase           String
+  bettingEndsAt   DateTime
+  flyingStartedAt DateTime?
+  crashedAt       DateTime?
+  crashPoint      Float?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  bets AviatorBet[]
+
+  @@index([phase, updatedAt])
+}
+
+model AviatorBet {
+  id                String    @id @default(cuid())
+  userId            String
+  roundId           String
+  slot              Int
+  amount            Float
+  autoCashOut       Float?
+  status            String    @default("pending")
+  cashOutMultiplier Float?
+  payout            Float     @default(0)
+  placedAt          DateTime  @default(now())
+  settledAt         DateTime?
+
+  user  User         @relation(fields: [userId], references: [id])
+  round AviatorRound @relation(fields: [roundId], references: [id])
+
+  @@unique([userId, roundId, slot])
+  @@index([roundId, status])
+  @@index([userId, placedAt])
 }
 
 model OtpRateLimit {

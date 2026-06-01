@@ -43,6 +43,14 @@ const referralCommission = (client: DbClient): ReferralCommissionDelegate =>
 
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
+export function calculatePlatformFee(betAmount: number): number {
+  if (betAmount <= 0) {
+    return 0;
+  }
+
+  return roundMoney(betAmount * PLATFORM_FEE_RATE);
+}
+
 export async function getReferralUplines(
   userId: string,
   client: DbClient = prisma
@@ -80,7 +88,16 @@ export function splitReferralFee(fee: number, uplineCount: number) {
   return { referrerCommissions, systemShare };
 }
 
-async function creditSystemWallet(
+const ensureSystemWalletInTx = async (tx: Prisma.TransactionClient) => {
+  return (
+    (await tx.systemWallet.findFirst({ orderBy: { updatedAt: "desc" } })) ??
+    (await tx.systemWallet.create({
+      data: { id: SYSTEM_WALLET_ID, balance: DEFAULT_SYSTEM_BALANCE },
+    }))
+  );
+};
+
+export async function creditSystemWallet(
   tx: Prisma.TransactionClient,
   amount: number
 ): Promise<void> {
@@ -88,16 +105,49 @@ async function creditSystemWallet(
     return;
   }
 
-  const wallet =
-    (await tx.systemWallet.findFirst({ orderBy: { updatedAt: "desc" } })) ??
-    (await tx.systemWallet.create({
-      data: { id: SYSTEM_WALLET_ID, balance: DEFAULT_SYSTEM_BALANCE },
-    }));
+  const wallet = await ensureSystemWalletInTx(tx);
 
   await tx.systemWallet.update({
     where: { id: wallet.id },
     data: { balance: { increment: amount } },
   });
+}
+
+export async function debitSystemWallet(
+  tx: Prisma.TransactionClient,
+  amount: number
+): Promise<void> {
+  if (amount <= 0) {
+    return;
+  }
+
+  const wallet = await ensureSystemWalletInTx(tx);
+
+  const result = await tx.systemWallet.updateMany({
+    where: {
+      id: wallet.id,
+      balance: { gte: amount },
+    },
+    data: { balance: { decrement: amount } },
+  });
+
+  if (result.count === 0) {
+    throw new Error("Insufficient system wallet balance");
+  }
+}
+
+/** Positive = credit house, negative = debit house. */
+export async function adjustSystemWallet(
+  tx: Prisma.TransactionClient,
+  delta: number
+): Promise<void> {
+  const rounded = roundMoney(delta);
+
+  if (rounded > 0) {
+    await creditSystemWallet(tx, rounded);
+  } else if (rounded < 0) {
+    await debitSystemWallet(tx, -rounded);
+  }
 }
 
 /** Distribute 10% platform fee to up to 3 uplines; remainder to system wallet. */
@@ -111,7 +161,7 @@ export async function distributeReferralCommission(
     return;
   }
 
-  const fee = roundMoney(betAmount * PLATFORM_FEE_RATE);
+  const fee = calculatePlatformFee(betAmount);
   if (fee <= 0) {
     return;
   }

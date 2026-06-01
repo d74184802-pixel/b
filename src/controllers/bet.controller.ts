@@ -1,5 +1,4 @@
 import { Response } from "express";
-import { Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { checkAndActivateReferralCode } from "../services/referral.service";
 import type { AuthRequest } from "../middleware/auth.middleware";
@@ -15,10 +14,6 @@ export const placeBet = async (req: AuthRequest, res: Response) => {
 
     if (!userId || !secureBet) {
       return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    if (req.user?.role !== Role.USER) {
-      return res.status(403).json({ message: "Only users can place bets" });
     }
 
     const { type, color, number, amount, roundId } = secureBet;

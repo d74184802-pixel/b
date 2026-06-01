@@ -32,6 +32,12 @@ import {
 } from "./services/bootstrap.service";
 import { prisma } from "./config/prisma";
 import { startAddMoneyExpiryJob } from "./services/addMoneyExpiry.service";
+import {
+  getAviatorUnavailableReason,
+  initializeAviator,
+  isAviatorEnabled,
+} from "./services/aviator/aviatorAvailability.service";
+import aviatorRoutes from "./routes/aviator.routes";
 
 validateSecurityEnv();
 logStartupDatabaseConfig();
@@ -78,6 +84,7 @@ app.use("/api/agents", agentsRoutes);
 app.use("/api/wallet", walletRoutes);
 app.use("/api/agent", addMoneyAgentRoutes);
 app.use("/api/withdraw-agent", withdrawAgentRoutes);
+app.use("/api/aviator", aviatorRoutes);
 
 app.get("/", (_req, res) => {
   res.send("Backend Running");
@@ -86,7 +93,13 @@ app.get("/", (_req, res) => {
 app.get("/health", async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
-    res.json({ ok: true, database: "connected" });
+    res.json({
+      ok: true,
+      database: "connected",
+      aviator: isAviatorEnabled()
+        ? "enabled"
+        : getAviatorUnavailableReason() ?? "disabled",
+    });
   } catch {
     res.status(503).json({ ok: false, database: "disconnected" });
   }
@@ -99,6 +112,7 @@ const startServer = async (): Promise<void> => {
   await bootstrapApplication();
   startGameTimer();
   startAddMoneyExpiryJob();
+  await initializeAviator();
 
   httpServer.listen(PORT, () => {
     console.log(`Server running on ${PORT}`);
