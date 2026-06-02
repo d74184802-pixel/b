@@ -210,15 +210,18 @@ export const analyzeHouseRisk = (
   const unsafeOutcomes = outcomes.filter((outcome) => !outcome.safe);
   const protectionMode = safeOutcomes.length === 0;
 
-  const recommendedOutcome = protectionMode
-    ? null
-    : [...safeOutcomes].sort((left, right) => {
-        if (left.winningPayout !== right.winningPayout) {
-          return left.winningPayout - right.winningPayout;
-        }
+  const pickLowestPayout = (items: OutcomeRiskResult[]) =>
+    [...items].sort((left, right) => {
+      if (left.winningPayout !== right.winningPayout) {
+        return left.winningPayout - right.winningPayout;
+      }
 
-        return right.remainingBalance - left.remainingBalance;
-      })[0];
+      return right.remainingBalance - left.remainingBalance;
+    })[0];
+
+  const recommendedOutcome = protectionMode
+    ? pickLowestPayout(outcomes)
+    : pickLowestPayout(safeOutcomes);
 
   return {
     systemBalance,

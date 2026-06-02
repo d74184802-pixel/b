@@ -8,7 +8,7 @@ import {
   readPatternColorAt,
 } from "./patternEngine.service";
 import { bestNumberForColor } from "./colorBalance.service";
-import { fetchCurrentRoundBets } from "./riskAnalysis.service";
+import { buildRiskAnalysis, fetchCurrentRoundBets } from "./riskAnalysis.service";
 import { outcomeFromColor, RoundOutcome } from "../utils/resultEngine";
 
 export type Outcome = GeneratedRoundResult;
@@ -55,31 +55,21 @@ export const refreshQueueHeadFromPattern = async (): Promise<{
   protectionMode: boolean;
   outcome: GeneratedRoundResult | null;
 }> => {
-  try {
-    const outcome = await generateRoundResult();
+  const outcome = await generateRoundResult();
 
-    if (outcomeQueue.length === 0) {
-      outcomeQueue.push(outcome);
-    } else {
-      outcomeQueue[0] = outcome;
-    }
-
-    return {
-      applied: true,
-      protectionMode: false,
-      outcome,
-    };
-  } catch (error) {
-    if (error instanceof Error && error.message === "PROTECTION_MODE") {
-      return {
-        applied: false,
-        protectionMode: true,
-        outcome: null,
-      };
-    }
-
-    throw error;
+  if (outcomeQueue.length === 0) {
+    outcomeQueue.push(outcome);
+  } else {
+    outcomeQueue[0] = outcome;
   }
+
+  const analysis = await buildRiskAnalysis();
+
+  return {
+    applied: true,
+    protectionMode: analysis.protectionMode,
+    outcome,
+  };
 };
 
 export const setQueueHeadOutcome = (outcome: RoundOutcome) => {

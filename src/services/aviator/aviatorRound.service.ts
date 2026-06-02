@@ -8,8 +8,8 @@ import {
 } from "../../utils/aviator/aviator.constants";
 import {
   createAviatorRoundId,
-  sampleCrashPoint,
 } from "../../utils/aviator/aviatorMath";
+import { resolveAviatorCrashPoint } from "./aviatorRisk.service";
 import type {
   AviatorCrashHistoryItem,
   AviatorRoundRecord,
@@ -135,7 +135,26 @@ export const updateRoundPhase = async (
 export const startFlyingPhase = async (
   roundId: string
 ): Promise<AviatorRoundRecord> => {
-  const crashPoint = sampleCrashPoint();
+  const roundBets = await prisma.aviatorBet.findMany({
+    where: {
+      roundId,
+      status: { in: ["pending", "active"] },
+    },
+    select: {
+      amount: true,
+      autoCashOut: true,
+    },
+  });
+
+  const { crashPoint, riskAdjusted, overrideReason } =
+    await resolveAviatorCrashPoint(roundBets);
+
+  if (riskAdjusted) {
+    console.warn(
+      `[aviator] Crash capped to ${crashPoint}x for house protection (${overrideReason})`
+    );
+  }
+
   const flyingStartedAt = new Date();
 
   const round = await prisma.aviatorRound.update({

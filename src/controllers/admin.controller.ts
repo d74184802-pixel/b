@@ -155,27 +155,16 @@ export const editUpcomingResult = async (req: AuthRequest, res: Response) => {
 export const publishUpcomingResult = async (req: AuthRequest, res: Response) => {
   try {
     const patternRefresh = await refreshQueueHeadFromPattern();
+    const currentResult = patternRefresh.outcome ?? getQueue()[0];
 
-    if (patternRefresh.protectionMode) {
-      const analysis = await buildRiskAnalysis();
-
-      return res.status(409).json({
-        message: "Protection mode: no safe outcome available",
-        protectionMode: true,
-        risk: formatRiskAnalysisResponse(analysis),
-      });
+    if (!currentResult) {
+      return res.status(500).json({ message: "No result available to publish" });
     }
 
-    const currentResult = getQueue()[0];
-    const overrideCheck = await evaluateAdminOutcomeOverride(currentResult);
-
-    if (!overrideCheck.safe) {
-      return res.status(409).json({
-        message: "Cannot publish unsafe outcome",
-        protectionMode: true,
-        warning: overrideCheck.warning,
-        risk: overrideCheck.analysis,
-      });
+    if (patternRefresh.protectionMode) {
+      console.warn(
+        "Admin publish: no fully safe outcome — using least-damage result."
+      );
     }
 
     await savePublishedRound(currentResult);
@@ -223,20 +212,13 @@ export const applyRiskToQueue = async (_req: AuthRequest, res: Response) => {
     const patternRefresh = await refreshQueueHeadFromPattern();
     const queue = getQueue();
 
-    if (patternRefresh.protectionMode) {
-      const analysis = await buildRiskAnalysis();
-
-      return res.status(409).json({
-        message: "Protection mode: no safe outcome available",
-        protectionMode: true,
-        risk: formatRiskAnalysisResponse(analysis),
-      });
-    }
-
     return res.json({
-      message: "Pattern-based outcome applied to queue",
+      message: patternRefresh.protectionMode
+        ? "Least-damage outcome applied (no fully safe result)"
+        : "Pattern-based outcome applied to queue",
       current: queue[0],
       outcome: patternRefresh.outcome,
+      protectionMode: patternRefresh.protectionMode,
     });
   } catch {
     return res.status(500).json({ message: "Server Error" });

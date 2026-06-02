@@ -127,6 +127,20 @@ describe("colorBalance", () => {
     expect(fallback.color).toBe("RED");
   });
 
+  it("still returns least damaging outcome when every color goes negative", () => {
+    const bets = [
+      { type: "COLOR" as const, color: "GREEN", number: null, amount: 20_000 },
+    ];
+    const analyses = (["GREEN", "RED", "VIOLET"] as const).map((color) =>
+      analyzeColorOutcome(1000, 5000, bets, color)
+    );
+
+    const fallback = pickFallbackOutcome(analyses);
+    expect(fallback.remainingBalance).toBeGreaterThanOrEqual(
+      Math.max(...analyses.map((entry) => entry.remainingBalance))
+    );
+  });
+
   it("prefers lowest payout among safe overrides", () => {
     const safeAnalyses = [
       {

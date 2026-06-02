@@ -133,15 +133,9 @@ export const pickFallbackOutcome = (
     })[0];
   }
 
-  const leastDamaging = [...analyses].sort(
+  return [...analyses].sort(
     (left, right) => right.remainingBalance - left.remainingBalance
   )[0];
-
-  if (!leastDamaging || leastDamaging.remainingBalance < 0) {
-    throw new Error("PROTECTION_MODE");
-  }
-
-  return leastDamaging;
 };
 
 export const evaluateAllColorOutcomes = (

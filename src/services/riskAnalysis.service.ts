@@ -105,7 +105,9 @@ export const recommendedOutcomeToQueue = (
     patternPosition: 0,
     patternColor: recommended.color,
     overridden: true,
-    overrideReason: "RISK_FALLBACK",
+    overrideReason: analysis.protectionMode
+      ? "SYSTEM_BALANCE_FORCE"
+      : "RISK_FALLBACK",
   };
 };
 
@@ -150,12 +152,6 @@ export const applySystemWalletSettlement = async (
 
     const remainingBalance = wallet.balance + houseDelta;
 
-    if (remainingBalance < 0) {
-      throw new Error(
-        "Cannot settle system wallet: outcome would breach house balance"
-      );
-    }
-
     const totalNetPayout = bets.reduce((sum, bet) => {
       const grossWin =
         bet.type === "COLOR" && bet.color?.toUpperCase() === outcome.color
@@ -168,9 +164,13 @@ export const applySystemWalletSettlement = async (
       return sum + (grossWin > 0 ? applyWinFee(grossWin).netPayout : 0);
     }, 0);
 
-    if (totalNetPayout > 0 && remainingBalance < minimumReserve) {
-      throw new Error(
-        "Cannot settle system wallet: outcome would breach minimum reserve"
+    if (remainingBalance < 0) {
+      console.warn(
+        `[color] System wallet would go negative (${remainingBalance}); settling anyway.`
+      );
+    } else if (totalNetPayout > 0 && remainingBalance < minimumReserve) {
+      console.warn(
+        `[color] System wallet below minimum reserve (${remainingBalance}); settling anyway.`
       );
     }
 

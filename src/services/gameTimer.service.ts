@@ -2,7 +2,9 @@ import {
   getQueue,
   publishResult,
   refreshQueueHeadFromPattern,
+  setQueueHeadOutcome,
 } from "./resultQueue.service";
+import { generateRoundResult } from "./patternEngine.service";
 import { withOutcomeColors } from "../utils/resultEngine";
 import {
   emitAdminQueueUpdated,
@@ -56,18 +58,6 @@ const resetTimerForNextRound = (): void => {
   emitRoundUpdate();
 };
 
-const handleProtectionMode = async (): Promise<void> => {
-  console.error("Protection mode: no safe outcome. Round publish skipped.");
-  const analysis = await buildRiskAnalysis();
-  emitProtectionModeAlert({
-    message:
-      "House balance cannot cover payouts. Top up system wallet or reduce bets.",
-    protectionMode: true,
-    risk: formatRiskAnalysisResponse(analysis),
-  });
-  resetTimerForNextRound();
-};
-
 export const startGameTimer = () => {
   setInterval(() => {
     if (isPublishing) {
@@ -90,29 +80,30 @@ export const startGameTimer = () => {
 
     void (async () => {
       try {
-        let currentResult = getQueue()[0];
-
-        if (!currentResult) {
-          if (pendingLockRefresh) {
-            await pendingLockRefresh;
-          }
-          currentResult = getQueue()[0];
+        if (pendingLockRefresh) {
+          await pendingLockRefresh;
         }
 
+        const refresh = await refreshQueueHeadFromPattern();
+        let currentResult = refresh.outcome ?? getQueue()[0];
+
         if (!currentResult) {
-          const patternRefresh = await refreshQueueHeadFromPattern();
-
-          if (patternRefresh.protectionMode) {
-            await handleProtectionMode();
-            isPublishing = false;
-            return;
-          }
-
-          currentResult = getQueue()[0];
+          currentResult = await generateRoundResult();
+          setQueueHeadOutcome(currentResult);
         }
 
-        if (!currentResult) {
-          throw new Error("No result available to publish.");
+        if (refresh.protectionMode) {
+          const analysis = await buildRiskAnalysis();
+          console.warn(
+            "No fully safe color outcome — publishing least-damage result.",
+            analysis.recommendedOutcome
+          );
+          emitProtectionModeAlert({
+            message:
+              "No fully safe outcome. Published the least-damaging result for the house.",
+            protectionMode: true,
+            risk: formatRiskAnalysisResponse(analysis),
+          });
         }
 
         const completedRound = captureActiveRoundSnapshot();
