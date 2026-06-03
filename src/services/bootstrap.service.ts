@@ -3,6 +3,7 @@ import { env } from "../config/env";
 import { ensureAdminPasscodeSetting } from "./adminPasscode.service";
 import { ensurePatternSettings } from "./appSetting.service";
 import { initializeActiveRound } from "./activeRound.service";
+import { initializeBotBets } from "./botBets.service";
 import { initializeQueue } from "./resultQueue.service";
 
 const maskDatabaseUrl = (url: string): string => {
@@ -96,6 +97,7 @@ export const bootstrapApplication = async (): Promise<void> => {
   await ensurePatternSettings();
   await initializeActiveRound();
   await initializeQueue();
+  initializeBotBets();
 };
 
 export const disconnectDatabase = async (): Promise<void> => {

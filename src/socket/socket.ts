@@ -20,6 +20,7 @@ import { toPublicResult } from "../utils/resultEngine";
 import { captureActiveRoundSnapshot } from "../services/activeRound.service";
 import { AVIATOR_SOCKET_ROOM } from "./aviatorSocket";
 import { getCachedAviatorRound } from "../services/aviator/aviatorCache.service";
+import type { PublicRoundBet } from "../services/roundBetsFeed.service";
 import { toPublicRound } from "../utils/aviator/aviatorPresentation";
 
 let io: Server;
@@ -211,6 +212,14 @@ export const emitProtectionModeAlert = (payload: {
 
 export const emitRoundUpdate = () => {
   getIO().to(SOCKET_ROOMS.public).emit("round:update", getActiveRoundPayload());
+};
+
+export const emitRoundBetPlaced = (bet: PublicRoundBet): void => {
+  getIO().to(SOCKET_ROOMS.public).emit("round:bet", bet);
+};
+
+export const emitAdminBetPlaced = (): void => {
+  getIO().to(SOCKET_ROOMS.admin).emit("admin:bet-placed", { at: new Date().toISOString() });
 };
 
 export const emitWalletPaymentEvent = (

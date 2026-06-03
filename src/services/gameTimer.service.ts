@@ -22,10 +22,12 @@ import {
 import { loadPatternState } from "./patternEngine.service";
 import {
   captureActiveRoundSnapshot,
+  getActiveRoundId,
   LOCK_BEFORE_END_SECONDS,
   setCurrentTimer,
   startNextActiveRound,
 } from "./activeRound.service";
+import { onNewBettingRound, stopBotBetting } from "./botBets.service";
 import { finalizePublishedRound } from "./gameRound.service";
 
 let timer = 30;
@@ -56,6 +58,7 @@ const resetTimerForNextRound = (): void => {
   setCurrentTimer(timer);
   emitTimerUpdate(timer);
   emitRoundUpdate();
+  onNewBettingRound(getActiveRoundId());
 };
 
 export const startGameTimer = () => {
@@ -72,10 +75,15 @@ export const startGameTimer = () => {
       scheduleLockRefresh();
     }
 
+    if (timer === LOCK_BEFORE_END_SECONDS) {
+      stopBotBetting();
+    }
+
     if (timer > 0) {
       return;
     }
 
+    stopBotBetting();
     isPublishing = true;
 
     void (async () => {

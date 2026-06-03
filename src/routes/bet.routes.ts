@@ -1,5 +1,5 @@
 import express from "express";
-import { placeBet } from "../controllers/bet.controller";
+import { getRoundBets, placeBet } from "../controllers/bet.controller";
 import { userBetHistoryRouter } from "./history.routes";
 import {
   authMiddleware,
@@ -25,6 +25,12 @@ router.post(
   betRateLimiter,
   validatePlaceBetMiddleware,
   placeBet
+);
+router.get(
+  "/round/:roundId",
+  authMiddleware,
+  requirePlayerOrAdminRole,
+  getRoundBets
 );
 router.use(userBetHistoryRouter);
 
