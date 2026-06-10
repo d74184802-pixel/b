@@ -1,6 +1,5 @@
 import { Response } from "express";
 import { prisma } from "../config/prisma";
-import { checkAndActivateReferralCode } from "../services/referral.service";
 import { getBotBetsForRound } from "../services/botBets.service";
 import { toPublicRoundBet } from "../services/roundBetsFeed.service";
 import type { AuthRequest } from "../middleware/auth.middleware";
@@ -24,19 +23,6 @@ export const placeBet = async (req: AuthRequest, res: Response) => {
 
     const { type, color, number, amount, roundId } = secureBet;
 
-    const userBefore = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { balance: true },
-    });
-
-    if (userBefore && userBefore.balance >= 100) {
-      await checkAndActivateReferralCode(userId);
-    }
-
-    const qualifyingBetCountBefore = await prisma.bet.count({
-      where: { userId, amount: { gt: 100 } },
-    });
-
     const result = await prisma.$transaction(async (tx) => {
       const user = await debitUserBalance(tx, userId, amount);
 
@@ -59,11 +45,6 @@ export const placeBet = async (req: AuthRequest, res: Response) => {
       });
 
       return { bet, balance: user.balance, phone: profile?.phone ?? null };
-    });
-
-    await checkAndActivateReferralCode(userId, {
-      betAmount: amount,
-      qualifyingBetCountBefore,
     });
 
     const publicBet = toPublicRoundBet(

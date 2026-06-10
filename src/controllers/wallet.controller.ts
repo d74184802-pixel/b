@@ -8,6 +8,11 @@ import {
   debitUserBalance,
 } from "../utils/security/wallet";
 import { logAudit } from "../services/audit.service";
+import {
+  getWithdrawalPlayRequirement,
+  hasMetWithdrawalPlayRequirement,
+  MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
+} from "../services/referral.service";
 
 const MIN_WITHDRAWAL_AMOUNT = 499;
 
@@ -97,15 +102,24 @@ const createWithdrawalSchema = z
     }
   });
 
-export const getWithdrawAgents = async (_req: AuthRequest, res: Response) => {
+export const getWithdrawAgents = async (req: AuthRequest, res: Response) => {
   try {
-    const agents = await prisma.user.findMany({
-      where: { role: Role.WITHDRAW_AGENT },
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    });
+    const userId = req.user?.userId;
 
-    return res.json(agents);
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    const [agents, withdrawalRequirements] = await Promise.all([
+      prisma.user.findMany({
+        where: { role: Role.WITHDRAW_AGENT },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+      getWithdrawalPlayRequirement(userId),
+    ]);
+
+    return res.json({ agents, withdrawalRequirements });
   } catch {
     return res.status(500).json({ message: "Server Error" });
   }
@@ -160,6 +174,14 @@ export const createWithdrawalRequest = async (
     if (agent.role !== Role.WITHDRAW_AGENT) {
       return res.status(400).json({
         message: "Selected user is not a withdrawal agent",
+      });
+    }
+
+    const hasPlayedEnough = await hasMetWithdrawalPlayRequirement(userId);
+
+    if (!hasPlayedEnough) {
+      return res.status(400).json({
+        message: `You must play at least ₹${MIN_PLAY_AMOUNT_FOR_WITHDRAWAL} before withdrawing.`,
       });
     }
 

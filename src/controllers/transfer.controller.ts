@@ -9,7 +9,6 @@ import {
   getTransferRules,
   TransferForbiddenError,
 } from "../services/transfer.service";
-import { checkAndActivateReferralCode } from "../services/referral.service";
 import {
   createTransferSchema,
   transferHistoryQuerySchema,
@@ -209,8 +208,6 @@ export const createTransfer = async (req: AuthRequest, res: Response) => {
 
       return { record, updatedFrom, updatedTo };
     });
-
-    await checkAndActivateReferralCode(toUserId);
 
     return res.status(201).json({
       message: "Transfer successful",

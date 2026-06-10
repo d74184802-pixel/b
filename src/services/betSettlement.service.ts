@@ -2,7 +2,6 @@ import { Bet, Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { Outcome } from "./resultQueue.service";
 import { getActiveRoundId } from "./activeRound.service";
-import { checkAndActivateReferralCode } from "./referral.service";
 import { distributeReferralCommission } from "./referralCommission.service";
 import { GameColor } from "../utils/resultEngine";
 import { applyWinFee } from "../utils/winFee";
@@ -84,18 +83,6 @@ export const settleBetsForOutcome = async (
       }
     }
   });
-
-  const winnerIds = [
-    ...new Set(
-      pendingBets
-        .filter((bet) => calculateWinAmount(bet, outcome) > 0)
-        .map((bet) => bet.userId)
-    ),
-  ];
-
-  await Promise.all(
-    winnerIds.map((userId) => checkAndActivateReferralCode(userId))
-  );
 
   return { settled: pendingBets.length };
 };

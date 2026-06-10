@@ -17,7 +17,6 @@ import { normalizePhone } from "../utils/otp/normalizePhone";
 import { getClientIp } from "../utils/security/clientIp";
 import { OtpType } from "@prisma/client";
 import {
-  checkAndActivateReferralCode,
   generateUniqueReferralCode,
   getReferralStatus,
   resolveReferrer,
@@ -74,12 +73,6 @@ export const register = async (req: Request, res: Response) => {
           return res.status(400).json({ message: "Invalid referral code" });
         }
 
-        if (error.message === "INACTIVE_REFERRAL_CODE") {
-          return res.status(400).json({
-            message:
-              "Referral code is not active yet. Referrer must meet activation requirements first.",
-          });
-        }
       }
 
       throw error;
@@ -96,15 +89,14 @@ export const register = async (req: Request, res: Response) => {
         password: hashedPassword,
         balance: 0,
         referralCode: userReferralCode,
-        referralCodeActive: false,
+        referralCodeActive: true,
         referredById,
       },
     });
 
     return res.status(201).json({
       ...sanitizeUser(user),
-      message:
-        "Registration successful. Referral code activates after balance reaches 100 or first bet above 100.",
+      message: "Registration successful.",
     });
   } catch {
     return res.status(500).json({ message: "Server Error" });

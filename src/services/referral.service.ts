@@ -6,8 +6,7 @@ import {
 } from "./referralCommission.service";
 
 const REFERRAL_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const REFERRAL_ACTIVATION_BALANCE = 100;
-const REFERRAL_ACTIVATION_BET_AMOUNT = 100;
+export const MIN_PLAY_AMOUNT_FOR_WITHDRAWAL = 100;
 
 export const generateUniqueReferralCode = async (): Promise<string> => {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -41,69 +40,54 @@ export const resolveReferrer = async (referralCode: string | undefined) => {
 
   const referrer = await prisma.user.findUnique({
     where: { referralCode: normalized },
-    select: { id: true, referralCodeActive: true, role: true },
+    select: { id: true, role: true },
   });
 
   if (!referrer) {
     throw new Error("INVALID_REFERRAL_CODE");
   }
 
-  if (!referrer.referralCodeActive) {
-    throw new Error("INACTIVE_REFERRAL_CODE");
-  }
-
-  if (referrer.role !== Role.USER) {
+  if (referrer.role !== Role.USER && referrer.role !== Role.Agent) {
     throw new Error("INVALID_REFERRAL_CODE");
   }
 
   return referrer.id;
 };
 
-type ActivationTrigger = {
-  betAmount?: number;
-  qualifyingBetCountBefore?: number;
+const REFERRAL_INVITER_ROLES = new Set<Role>([Role.USER, Role.Agent]);
+
+export const canUserInviteViaReferral = (role: Role) => REFERRAL_INVITER_ROLES.has(role);
+
+export const getUserTotalPlayedAmount = async (userId: string): Promise<number> => {
+  const [colorBets, aviatorBets] = await Promise.all([
+    prisma.bet.aggregate({
+      where: { userId },
+      _sum: { amount: true },
+    }),
+    prisma.aviatorBet.aggregate({
+      where: { userId },
+      _sum: { amount: true },
+    }),
+  ]);
+
+  return (colorBets._sum.amount ?? 0) + (aviatorBets._sum.amount ?? 0);
 };
 
-export const checkAndActivateReferralCode = async (
-  userId: string,
-  trigger?: ActivationTrigger
-) => {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      role: true,
-      balance: true,
-      referralCodeActive: true,
-    },
-  });
+export const hasMetWithdrawalPlayRequirement = async (
+  userId: string
+): Promise<boolean> => {
+  const totalPlayed = await getUserTotalPlayedAmount(userId);
+  return totalPlayed >= MIN_PLAY_AMOUNT_FOR_WITHDRAWAL;
+};
 
-  if (!user || user.role !== Role.USER || user.referralCodeActive) {
-    return user;
-  }
+export const getWithdrawalPlayRequirement = async (userId: string) => {
+  const totalPlayed = await getUserTotalPlayedAmount(userId);
 
-  const balanceEligible = user.balance >= REFERRAL_ACTIVATION_BALANCE;
-
-  const betEligible =
-    trigger?.betAmount !== undefined &&
-    trigger.betAmount > REFERRAL_ACTIVATION_BET_AMOUNT &&
-    (trigger.qualifyingBetCountBefore ?? 0) === 0;
-
-  if (!balanceEligible && !betEligible) {
-    return user;
-  }
-
-  return prisma.user.update({
-    where: { id: userId },
-    data: { referralCodeActive: true },
-    select: {
-      id: true,
-      referralCode: true,
-      referralCodeActive: true,
-      balance: true,
-      role: true,
-    },
-  });
+  return {
+    minPlayAmount: MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
+    totalPlayed,
+    isEligible: totalPlayed >= MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
+  };
 };
 
 export const getReferralStatus = async (userId: string) => {
@@ -111,8 +95,7 @@ export const getReferralStatus = async (userId: string) => {
     where: { id: userId },
     select: {
       referralCode: true,
-      referralCodeActive: true,
-      balance: true,
+      role: true,
       referredBy: {
         select: { id: true, name: true, referralCode: true },
       },
@@ -126,24 +109,17 @@ export const getReferralStatus = async (userId: string) => {
     return null;
   }
 
-  const qualifyingBetCount = await prisma.bet.count({
-    where: { userId, amount: { gt: REFERRAL_ACTIVATION_BET_AMOUNT } },
-  });
-
   const earnings = await getReferralEarningsSummary(userId);
+  const canInviteOthers = canUserInviteViaReferral(user.role);
+  const referredUserCount = user._count.referrals;
 
   return {
     referralCode: user.referralCode,
-    referralCodeActive: user.referralCodeActive,
-    invitedCount: user._count.referrals,
+    referralCodeActive: canInviteOthers,
+    invitedCount: referredUserCount,
+    referredUserCount,
     referredBy: user.referredBy,
-    activationRequirements: {
-      minBalance: REFERRAL_ACTIVATION_BALANCE,
-      minBetAmount: REFERRAL_ACTIVATION_BET_AMOUNT,
-      currentBalance: user.balance,
-      hasQualifyingBet: qualifyingBetCount > 0,
-    },
-    canInviteOthers: user.referralCodeActive,
+    canInviteOthers,
     commissionPlan: REFERRAL_COMMISSION_PLAN,
     earnings,
   };

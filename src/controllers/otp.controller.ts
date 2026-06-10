@@ -9,7 +9,6 @@ import { passwordSchema } from "../utils/security/password";
 import { buildOtpOnlyEmail, hashOtpOnlyPassword } from "../utils/otp/otpOnlyUser";
 import { logLoginAttempt } from "../services/audit.service";
 import {
-  checkAndActivateReferralCode,
   generateUniqueReferralCode,
   resolveReferrer,
 } from "../services/referral.service";
@@ -171,12 +170,6 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
           return res.status(400).json({ message: "Invalid referral code" });
         }
 
-        if (error.message === "INACTIVE_REFERRAL_CODE") {
-          return res.status(400).json({
-            message:
-              "Referral code is not active yet. Referrer must meet activation requirements first.",
-          });
-        }
       }
 
       throw error;
@@ -193,7 +186,7 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
         password: hashedPassword,
         balance: 0,
         referralCode: userReferralCode,
-        referralCodeActive: false,
+        referralCodeActive: true,
         referredById,
         isPhoneVerified: true,
       },
@@ -212,8 +205,7 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
     return res.status(201).json({
       token,
       user: sanitizeUser(user),
-      message:
-        "Registration successful. Referral code activates after balance reaches 100 or first bet above 100.",
+      message: "Registration successful.",
     });
   } catch (error) {
     if (error instanceof InvalidPhoneError) {

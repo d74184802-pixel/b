@@ -12,10 +12,7 @@ import {
   resolveAgentForUserId,
 } from "../services/agent.service";
 import { isAgentUserOnline } from "../services/agentPresence.service";
-import {
-  checkAndActivateReferralCode,
-  generateUniqueReferralCode,
-} from "../services/referral.service";
+import { generateUniqueReferralCode } from "../services/referral.service";
 import {
   emitAgentAddMoneyRequest,
   emitWalletPaymentEvent,
@@ -393,7 +390,6 @@ export const approveAddMoneyRequest = async (
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
 
-    await checkAndActivateReferralCode(result.updated.userId);
     emitWalletPaymentEvent(result.updated.userId, "payment-confirmed", {
       requestId: result.updated.requestId,
       amount: result.updated.amount,
@@ -601,7 +597,7 @@ export const createAgent = async (req: AuthRequest, res: Response) => {
           password: hashedPassword,
           role: Role.Agent,
           referralCode,
-          referralCodeActive: false,
+          referralCodeActive: true,
         },
         select: { id: true, name: true, phone: true, role: true },
       });

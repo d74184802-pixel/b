@@ -3,8 +3,6 @@ import { Role } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
-import { checkAndActivateReferralCode } from "../services/referral.service";
-
 const rejectWithdrawalSchema = z.object({
   reason: z.string().min(1, "Rejection reason is required"),
 });
@@ -257,8 +255,6 @@ export const rejectWithdrawalRequest = async (
         },
       });
     });
-
-    await checkAndActivateReferralCode(updated.user.id);
 
     return res.json({
       message: "Withdrawal rejected and amount refunded",
