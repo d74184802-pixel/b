@@ -13,7 +13,8 @@ import { verifyAdminPasscode } from "../services/adminPasscode.service";
 import { passwordSchema } from "../utils/security/password";
 import { logAudit, logLoginAttempt } from "../services/audit.service";
 import { clearOtpSendCooldown } from "../services/otp.service";
-import { normalizePhone } from "../utils/otp/normalizePhone";
+import { buildOtpOnlyEmail } from "../utils/otp/otpOnlyUser";
+import { normalizePhone, InvalidPhoneError } from "../utils/otp/normalizePhone";
 import { getClientIp } from "../utils/security/clientIp";
 import { OtpType } from "@prisma/client";
 import {
@@ -22,12 +23,21 @@ import {
   resolveReferrer,
 } from "../services/referral.service";
 
+const phoneSchema = z
+  .string()
+  .min(10, "Valid phone is required")
+  .transform((value) => normalizePhone(value));
+
 const registerSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  email: z.string().email("Valid email is required"),
-  phone: z.string().min(10, "Valid phone is required"),
+  phone: phoneSchema,
   password: passwordSchema,
   referralCode: z.string().min(1).optional(),
+});
+
+const loginSchema = z.object({
+  phone: phoneSchema,
+  password: z.string().min(1, "Password is required"),
 });
 
 const sanitizeUser = <T extends { password: string }>(user: T) => {
@@ -46,21 +56,12 @@ export const register = async (req: Request, res: Response) => {
       });
     }
 
-    const { name, email, phone, password, referralCode } = parsed.data;
+    const { name, phone, password, referralCode } = parsed.data;
 
-    const existing = await prisma.user.findFirst({
-      where: {
-        OR: [{ phone }, { email }],
-      },
-    });
+    const existing = await prisma.user.findUnique({ where: { phone } });
 
     if (existing) {
-      return res.status(400).json({
-        message:
-          existing.phone === phone
-            ? "Phone number already registered"
-            : "Email already registered",
-      });
+      return res.status(400).json({ message: "Phone number already registered" });
     }
 
     let referredById: string | null = null;
@@ -84,28 +85,48 @@ export const register = async (req: Request, res: Response) => {
     const user = await prisma.user.create({
       data: {
         name,
-        email,
+        email: buildOtpOnlyEmail(phone),
         phone,
         password: hashedPassword,
         balance: 0,
         referralCode: userReferralCode,
         referralCodeActive: true,
         referredById,
+        isPhoneVerified: true,
       },
     });
 
+    const token = await issueUserAccessToken({
+      userId: user.id,
+      role: user.role,
+    });
+
     return res.status(201).json({
-      ...sanitizeUser(user),
+      token,
+      user: sanitizeUser(user),
       message: "Registration successful.",
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof InvalidPhoneError) {
+      return res.status(400).json({ message: "Enter a valid 10 digit phone number" });
+    }
+
     return res.status(500).json({ message: "Server Error" });
   }
 };
 
 export const login = async (req: Request, res: Response) => {
   try {
-    const { phone, password } = req.body;
+    const parsed = loginSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return res.status(400).json({
+        message: issue?.message ?? "Invalid request body",
+      });
+    }
+
+    const { phone, password } = parsed.data;
 
     const user = await prisma.user.findUnique({
       where: { phone },
@@ -147,7 +168,11 @@ export const login = async (req: Request, res: Response) => {
           }
         : {}),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof InvalidPhoneError) {
+      return res.status(400).json({ message: "Enter a valid 10 digit phone number" });
+    }
+
     res.status(500).json({ message: "Server Error" });
   }
 };

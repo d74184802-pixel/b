@@ -3,7 +3,9 @@ import { Response, NextFunction } from "express";
 import {
   getMe,
   getReferralInfo,
+  login,
   logout,
+  register,
   verifyAdminPasscodeHandler,
 } from "../controllers/auth.controller";
 import {
@@ -34,6 +36,8 @@ import {
 
 const router = express.Router();
 
+router.post("/register", registerRateLimiter, register);
+router.post("/login", loginRateLimiter, login);
 router.post("/send-registration-otp", sendRegistrationOtpRateLimiter, sendRegistrationOtp);
 router.post("/verify-registration-otp", registerRateLimiter, verifyRegistrationOtp);
 router.post("/send-login-otp", sendLoginOtpRateLimiter, sendLoginOtp);

@@ -95,23 +95,52 @@ export const resolveActiveRoundForGameplay =
     return round;
   };
 
-export const createBettingRound = async (): Promise<AviatorRoundRecord> => {
+let creatingBettingRound: Promise<AviatorRoundRecord> | null = null;
+
+const isRoundNumberConflict = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  (error as { code: string }).code === "P2002";
+
+const allocateBettingRound = async (): Promise<AviatorRoundRecord> => {
   const now = Date.now();
-  const roundNumber = await getNextRoundNumber();
-  const id = createAviatorRoundId();
 
-  const round = await prisma.aviatorRound.create({
-    data: {
-      id,
-      roundNumber,
-      phase: "betting",
-      bettingEndsAt: new Date(now + AVIATOR_BETTING_SECONDS * 1000),
-    },
-  });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const roundNumber = await getNextRoundNumber();
 
-  await setActiveRoundId(round.id);
+    try {
+      const round = await prisma.aviatorRound.create({
+        data: {
+          id: createAviatorRoundId(),
+          roundNumber,
+          phase: "betting",
+          bettingEndsAt: new Date(now + AVIATOR_BETTING_SECONDS * 1000),
+        },
+      });
 
-  return toRoundRecord(round);
+      await setActiveRoundId(round.id);
+      return toRoundRecord(round);
+    } catch (error) {
+      if (isRoundNumberConflict(error) && attempt < 4) {
+        continue;
+      }
+
+      throw error;
+    }
+  }
+
+  throw new Error("Failed to allocate aviator round number");
+};
+
+export const createBettingRound = (): Promise<AviatorRoundRecord> => {
+  if (!creatingBettingRound) {
+    creatingBettingRound = allocateBettingRound().finally(() => {
+      creatingBettingRound = null;
+    });
+  }
+
+  return creatingBettingRound;
 };
 
 export const updateRoundPhase = async (
