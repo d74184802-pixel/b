@@ -140,19 +140,14 @@ export const requireUserRole = (
   next();
 };
 
-const PLAYER_OR_ADMIN_ROLES: Role[] = [Role.USER, Role.ADMIN];
-
-/** Color game, Aviator, etc. — players and admins; not agents or withdraw agents. */
+/** Color game, Aviator, etc. — any authenticated account may play. */
 export const requirePlayerOrAdminRole = (
   req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
-  if (!req.user?.role || !PLAYER_OR_ADMIN_ROLES.includes(req.user.role)) {
-    return res.status(403).json({
-      message: "Only player or admin accounts can access this feature",
-      code: "PLAYER_ONLY",
-    });
+  if (!req.user?.userId) {
+    return res.status(401).json({ message: "Unauthorized" });
   }
 
   next();

@@ -47,16 +47,14 @@ export const resolveReferrer = async (referralCode: string | undefined) => {
     throw new Error("INVALID_REFERRAL_CODE");
   }
 
-  if (referrer.role !== Role.USER && referrer.role !== Role.Agent) {
+  if (referrer.role === Role.ADMIN) {
     throw new Error("INVALID_REFERRAL_CODE");
   }
 
   return referrer.id;
 };
 
-const REFERRAL_INVITER_ROLES = new Set<Role>([Role.USER, Role.Agent]);
-
-export const canUserInviteViaReferral = (role: Role) => REFERRAL_INVITER_ROLES.has(role);
+export const canUserInviteViaReferral = (role: Role) => role !== Role.ADMIN;
 
 export const getUserTotalPlayedAmount = async (userId: string): Promise<number> => {
   const [colorBets, aviatorBets] = await Promise.all([

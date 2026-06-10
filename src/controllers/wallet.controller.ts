@@ -137,12 +137,6 @@ export const createWithdrawalRequest = async (
       return res.status(401).json({ message: "Unauthorized" });
     }
 
-    if (userRole !== Role.USER) {
-      return res.status(403).json({
-        message: "Only users can create withdrawal requests",
-      });
-    }
-
     const parsed = createWithdrawalSchema.safeParse(req.body);
 
     if (!parsed.success) {

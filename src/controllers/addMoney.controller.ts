@@ -126,12 +126,6 @@ export const createAddMoneyRequest = async (
       return res.status(401).json({ message: "Unauthorized" });
     }
 
-    if (req.user.role !== Role.USER) {
-      return res.status(403).json({
-        message: "Only users can create add money requests",
-      });
-    }
-
     const parsed = createAddMoneySchema.safeParse(req.body);
 
     if (!parsed.success) {
