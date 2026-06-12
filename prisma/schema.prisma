@@ -18,6 +18,13 @@ enum BetType {
   NUMBER
 }
 
+enum InstantGameType {
+  BOMB
+  DICE
+  PLINKO
+  WHEEL
+}
+
 enum AddMoneyStatus {
   PENDING
   CONFIRMED
@@ -61,6 +68,7 @@ model User {
   agentProfile        Agent?
   referralCommissions ReferralCommission[] @relation("ReferrerCommissions")
   aviatorBets         AviatorBet[]
+  instantBets         InstantBet[]
 }
 
 model Agent {
@@ -243,6 +251,24 @@ model AviatorRound {
   bets AviatorBet[]
 
   @@index([phase, updatedAt])
+}
+
+model InstantBet {
+  id        String          @id @default(cuid())
+  userId    String
+  game      InstantGameType
+  amount    Float
+  choice    Json
+  outcome   Json
+  status    String
+  grossWin  Float           @default(0)
+  payout    Float           @default(0)
+  createdAt DateTime        @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, game, createdAt])
+  @@index([game, createdAt])
 }
 
 model AviatorBet {
