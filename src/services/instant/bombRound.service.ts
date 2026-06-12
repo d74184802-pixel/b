@@ -272,7 +272,12 @@ async function cashoutBombRound(userId: string, roundId: string) {
     bet.id,
     userId,
     bet.amount,
-    { mines: round.mines, picks: round.picks, multiplier: round.multiplier },
+    {
+      mines: round.mines,
+      picks: round.picks,
+      multiplier: round.multiplier,
+      targetMultiplier: round.targetMultiplier,
+    },
     won,
   );
 }

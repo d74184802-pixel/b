@@ -56,3 +56,11 @@ export const WHEEL_SEGMENTS = [
   { label: "3x", multiplier: 3 },
   { label: "5x", multiplier: 5 },
 ] as const;
+
+/** Wheel segments used when the Plinko-style loss roll hits (net payout ≤ stake). */
+export const WHEEL_LOSS_SEGMENT_INDICES = [0, 1, 2] as const;
+export const WHEEL_LOSS_SEGMENT_WEIGHTS = [12, 12, 12] as const;
+
+/** Wheel segments used on a win roll — weights mirror the old 1.5× vs 2×+ split. */
+export const WHEEL_WIN_SEGMENT_INDICES = [3, 4, 5, 6, 7] as const;
+export const WHEEL_WIN_SEGMENT_WEIGHTS = [12, 8, 8, 8, 8] as const;
