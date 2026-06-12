@@ -98,34 +98,7 @@ export const approveWithdrawalRequest = async (
       });
     }
 
-    const agent = await prisma.user.findUnique({
-      where: { id: agentId },
-      select: { balance: true },
-    });
-
-    if (!agent) {
-      return res.status(404).json({ message: "Agent not found" });
-    }
-
-    if (agent.balance < request.amount) {
-      return res.status(400).json({
-        message: "Insufficient agent available balance",
-      });
-    }
-
     const updated = await prisma.$transaction(async (tx) => {
-      const agentDebit = await tx.user.updateMany({
-        where: {
-          id: agentId,
-          balance: { gte: request.amount },
-        },
-        data: { balance: { decrement: request.amount } },
-      });
-
-      if (agentDebit.count === 0) {
-        throw new Error("INSUFFICIENT_AGENT_BALANCE");
-      }
-
       const claim = await tx.withdrawalRequest.updateMany({
         where: {
           id: requestId,
@@ -139,12 +112,13 @@ export const approveWithdrawalRequest = async (
       });
 
       if (claim.count === 0) {
-        await tx.user.update({
-          where: { id: agentId },
-          data: { balance: { increment: request.amount } },
-        });
         throw new Error("REQUEST_ALREADY_PROCESSED");
       }
+
+      await tx.user.update({
+        where: { id: agentId },
+        data: { balance: { increment: request.amount } },
+      });
 
       return tx.withdrawalRequest.findUniqueOrThrow({
         where: { id: requestId },
@@ -167,12 +141,6 @@ export const approveWithdrawalRequest = async (
     if (error instanceof Error && error.message === "REQUEST_ALREADY_PROCESSED") {
       return res.status(400).json({
         message: "Request already processed",
-      });
-    }
-
-    if (error instanceof Error && error.message === "INSUFFICIENT_AGENT_BALANCE") {
-      return res.status(400).json({
-        message: "Insufficient agent available balance",
       });
     }
 
