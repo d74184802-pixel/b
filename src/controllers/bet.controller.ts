@@ -3,10 +3,31 @@ import { prisma } from "../config/prisma";
 import { getBotBetsForRound } from "../services/botBets.service";
 import { toPublicRoundBet } from "../services/roundBetsFeed.service";
 import type { AuthRequest } from "../middleware/auth.middleware";
+import { refreshQueueHeadFromPattern } from "../services/resultQueue.service";
 import {
   emitAdminBetPlaced,
+  emitAdminQueueSnapshot,
   emitRoundBetPlaced,
 } from "../socket/socket";
+
+let betQueueRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+const scheduleQueueRefreshAfterBet = (): void => {
+  if (betQueueRefreshTimer) {
+    clearTimeout(betQueueRefreshTimer);
+  }
+
+  betQueueRefreshTimer = setTimeout(() => {
+    betQueueRefreshTimer = null;
+    void refreshQueueHeadFromPattern()
+      .then(() => {
+        emitAdminQueueSnapshot();
+      })
+      .catch((error) => {
+        console.error("Bet-triggered queue refresh failed", error);
+      });
+  }, 1500);
+};
 import {
   WalletOperationError,
   debitUserBalance,
@@ -57,6 +78,7 @@ export const placeBet = async (req: AuthRequest, res: Response) => {
 
     emitRoundBetPlaced(publicBet);
     emitAdminBetPlaced();
+    scheduleQueueRefreshAfterBet();
 
     res.json({
       bet: result.bet,

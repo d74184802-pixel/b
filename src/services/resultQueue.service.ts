@@ -67,7 +67,12 @@ const buildPreviewQueueFromState = async (count: number) => {
   const previews: GeneratedRoundResult[] = [];
 
   for (let offset = 0; offset < colors.length; offset += 1) {
-    previews.push(await buildPreviewOutcome(state.family, state.index + offset));
+    // Slot 0 must match what publish will use (house protection / trend), not raw pattern.
+    if (offset === 0) {
+      previews.push(await generateRoundResult());
+    } else {
+      previews.push(await buildPreviewOutcome(state.family, state.index + offset));
+    }
   }
 
   for (let index = 1; index < previews.length; index += 1) {

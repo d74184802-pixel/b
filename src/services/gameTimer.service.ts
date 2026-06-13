@@ -34,7 +34,19 @@ let timer = 30;
 let isPublishing = false;
 let pendingLockRefresh: Promise<void> | null = null;
 
-const scheduleLockRefresh = (): void => {
+const shouldRefreshQueueHead = (secondsLeft: number): boolean => {
+  if (secondsLeft <= 0) {
+    return false;
+  }
+
+  if (secondsLeft <= LOCK_BEFORE_END_SECONDS) {
+    return true;
+  }
+
+  return secondsLeft % 5 === 0;
+};
+
+const scheduleQueueHeadRefresh = (): void => {
   if (pendingLockRefresh) {
     return;
   }
@@ -43,11 +55,11 @@ const scheduleLockRefresh = (): void => {
     .then((refresh) => {
       emitAdminQueueSnapshot();
       if (refresh.protectionMode) {
-        console.warn("Protection mode detected during lock refresh.");
+        console.warn("Protection mode detected during queue head refresh.");
       }
     })
     .catch((error) => {
-      console.error("Lock-phase result refresh failed", error);
+      console.error("Queue head refresh failed", error);
     })
     .finally(() => {
       pendingLockRefresh = null;
@@ -72,8 +84,8 @@ export const startGameTimer = () => {
     setCurrentTimer(timer);
     emitTimerUpdate(timer);
 
-    if (timer === LOCK_BEFORE_END_SECONDS || timer === 1) {
-      scheduleLockRefresh();
+    if (shouldRefreshQueueHead(timer)) {
+      scheduleQueueHeadRefresh();
     }
 
     if (timer === LOCK_BEFORE_END_SECONDS) {
@@ -147,6 +159,7 @@ export const startGameTimer = () => {
 
         startNextActiveRound();
         resetTimerForNextRound();
+        scheduleQueueHeadRefresh();
         isPublishing = false;
 
         void publishResult({ skipShift: true })
