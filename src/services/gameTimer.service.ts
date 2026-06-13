@@ -3,11 +3,11 @@ import {
   publishResult,
   refreshQueueHeadFromPattern,
   setQueueHeadOutcome,
+  shiftQueueHeadSync,
 } from "./resultQueue.service";
 import { generateRoundResult } from "./patternEngine.service";
-import { withOutcomeColors } from "../utils/resultEngine";
 import {
-  emitAdminQueueUpdated,
+  emitAdminQueueSnapshot,
   emitPatternChanged,
   emitProtectionModeAlert,
   emitPublishedResult,
@@ -41,6 +41,7 @@ const scheduleLockRefresh = (): void => {
 
   pendingLockRefresh = refreshQueueHeadFromPattern()
     .then((refresh) => {
+      emitAdminQueueSnapshot();
       if (refresh.protectionMode) {
         console.warn("Protection mode detected during lock refresh.");
       }
@@ -123,27 +124,33 @@ export const startGameTimer = () => {
           overrideReason: currentResult.overrideReason,
         });
 
+        shiftQueueHeadSync();
+        emitAdminQueueSnapshot();
+
         startNextActiveRound();
         resetTimerForNextRound();
         isPublishing = false;
 
-        await finalizePublishedRound(
-          currentResult,
-          completedRound.roundNumber,
-          completedRound.roundId
-        );
+        void publishResult({ skipShift: true })
+          .then(() => {
+            emitAdminQueueSnapshot();
+          })
+          .catch((error) => {
+            console.error("Failed to refill result queue", error);
+          });
 
-        const updatedQueue = await publishResult();
         const patternState = await loadPatternState();
-
         emitPatternChanged({
           family: patternState.family,
           position: patternState.index,
         });
 
-        emitAdminQueueUpdated({
-          current: withOutcomeColors(updatedQueue[0]),
-          nextFive: updatedQueue.slice(1, 6).map(withOutcomeColors),
+        void finalizePublishedRound(
+          currentResult,
+          completedRound.roundNumber,
+          completedRound.roundId,
+        ).catch((error) => {
+          console.error("Failed to finalize published round", error);
         });
       } catch (error) {
         console.error("Failed to publish game round", error);

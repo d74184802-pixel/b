@@ -8,6 +8,7 @@ import {
 } from "../services/resultQueue.service";
 import { savePublishedRound } from "../services/gameRound.service";
 import {
+  emitAdminQueueSnapshot,
   emitAdminQueueUpdated,
   emitPatternChanged,
   emitResultGenerated,
@@ -211,6 +212,8 @@ export const applyRiskToQueue = async (_req: AuthRequest, res: Response) => {
   try {
     const patternRefresh = await refreshQueueHeadFromPattern();
     const queue = getQueue();
+
+    emitAdminQueueSnapshot();
 
     return res.json({
       message: patternRefresh.protectionMode

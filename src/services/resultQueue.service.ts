@@ -94,9 +94,20 @@ export const setQueueHeadOutcome = (outcome: RoundOutcome) => {
 
 export const getQueue = () => outcomeQueue;
 
-export const publishResult = async () => {
+/** Drop slot 0 immediately when a result goes live (before async pattern/DB work). */
+export const shiftQueueHeadSync = (): GeneratedRoundResult[] => {
+  if (outcomeQueue.length > 0) {
+    outcomeQueue.shift();
+  }
+  return outcomeQueue;
+};
+
+export const publishResult = async (options?: { skipShift?: boolean }) => {
+  if (!options?.skipShift) {
+    outcomeQueue.shift();
+  }
+
   await advancePatternState(await loadPatternState());
-  outcomeQueue.shift();
 
   const previews = await buildPreviewQueueFromState(1);
 

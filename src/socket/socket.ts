@@ -15,8 +15,8 @@ import { verifyAccessToken } from "../utils/security/jwt";
 import { validateActiveSession } from "../services/authSession.service";
 import type { AgentPendingRequestPayload } from "../utils/agentPendingPayload";
 import { getActiveRoundPayload } from "../services/activeRound.service";
-import type { Outcome } from "../services/resultQueue.service";
-import { toPublicResult } from "../utils/resultEngine";
+import { getQueue, type Outcome } from "../services/resultQueue.service";
+import { toPublicResult, withOutcomeColors } from "../utils/resultEngine";
 import { captureActiveRoundSnapshot } from "../services/activeRound.service";
 import { AVIATOR_SOCKET_ROOM } from "./aviatorSocket";
 import { getCachedAviatorRound } from "../services/aviator/aviatorCache.service";
@@ -200,6 +200,19 @@ export const emitAdminQueueUpdated = (payload: {
   nextFive: Outcome[];
 }) => {
   getIO().to(SOCKET_ROOMS.admin).emit("admin:queueUpdated", payload);
+};
+
+/** Push in-memory queue to admin clients (lock refresh, publish, risk apply). */
+export const emitAdminQueueSnapshot = (): void => {
+  const queue = getQueue();
+  if (queue.length === 0) {
+    return;
+  }
+
+  emitAdminQueueUpdated({
+    current: withOutcomeColors(queue[0]!),
+    nextFive: queue.slice(1, 6).map(withOutcomeColors),
+  });
 };
 
 export const emitProtectionModeAlert = (payload: {
