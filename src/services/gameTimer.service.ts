@@ -93,26 +93,44 @@ export const startGameTimer = () => {
           await pendingLockRefresh;
         }
 
-        const refresh = await refreshQueueHeadFromPattern();
-        let currentResult = refresh.outcome ?? getQueue()[0];
+        let currentResult = getQueue()[0];
 
         if (!currentResult) {
-          currentResult = await generateRoundResult();
-          setQueueHeadOutcome(currentResult);
-        }
+          const refresh = await refreshQueueHeadFromPattern();
+          currentResult = refresh.outcome ?? getQueue()[0];
 
-        if (refresh.protectionMode) {
+          if (!currentResult) {
+            currentResult = await generateRoundResult();
+            setQueueHeadOutcome(currentResult);
+          }
+
+          if (refresh.protectionMode) {
+            const analysis = await buildRiskAnalysis();
+            console.warn(
+              "No fully safe color outcome — publishing least-damage result.",
+              analysis.recommendedOutcome
+            );
+            emitProtectionModeAlert({
+              message:
+                "No fully safe outcome. Published the least-damaging result for the house.",
+              protectionMode: true,
+              risk: formatRiskAnalysisResponse(analysis),
+            });
+          }
+        } else {
           const analysis = await buildRiskAnalysis();
-          console.warn(
-            "No fully safe color outcome — publishing least-damage result.",
-            analysis.recommendedOutcome
-          );
-          emitProtectionModeAlert({
-            message:
-              "No fully safe outcome. Published the least-damaging result for the house.",
-            protectionMode: true,
-            risk: formatRiskAnalysisResponse(analysis),
-          });
+          if (analysis.protectionMode) {
+            console.warn(
+              "No fully safe color outcome — publishing least-damage result.",
+              analysis.recommendedOutcome
+            );
+            emitProtectionModeAlert({
+              message:
+                "No fully safe outcome. Published the least-damaging result for the house.",
+              protectionMode: true,
+              risk: formatRiskAnalysisResponse(analysis),
+            });
+          }
         }
 
         const completedRound = captureActiveRoundSnapshot();

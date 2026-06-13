@@ -15,6 +15,34 @@ export type Outcome = GeneratedRoundResult;
 
 let outcomeQueue: GeneratedRoundResult[] = [];
 
+function outcomesMatch(a: GeneratedRoundResult, b: GeneratedRoundResult): boolean {
+  return a.number === b.number && a.color === b.color;
+}
+
+async function rebuildQueueSlot(index: number): Promise<void> {
+  const state = await loadPatternState();
+  const patternIndex = state.index + index;
+  outcomeQueue[index] = await buildPreviewOutcome(state.family, patternIndex);
+}
+
+async function dedupeAdjacentQueueSlot(index: number): Promise<void> {
+  if (index <= 0 || index >= outcomeQueue.length) {
+    return;
+  }
+
+  const previous = outcomeQueue[index - 1];
+  const current = outcomeQueue[index];
+  if (!previous || !current || !outcomesMatch(previous, current)) {
+    return;
+  }
+
+  await rebuildQueueSlot(index);
+
+  if (index + 1 < outcomeQueue.length && outcomesMatch(outcomeQueue[index], outcomeQueue[index + 1]!)) {
+    await dedupeAdjacentQueueSlot(index + 1);
+  }
+}
+
 const buildPreviewOutcome = async (
   family: number,
   index: number
@@ -42,6 +70,12 @@ const buildPreviewQueueFromState = async (count: number) => {
     previews.push(await buildPreviewOutcome(state.family, state.index + offset));
   }
 
+  for (let index = 1; index < previews.length; index += 1) {
+    if (outcomesMatch(previews[index - 1]!, previews[index]!)) {
+      previews[index] = await buildPreviewOutcome(state.family, state.index + index);
+    }
+  }
+
   return previews;
 };
 
@@ -55,6 +89,16 @@ export const refreshQueueHeadFromPattern = async (): Promise<{
   protectionMode: boolean;
   outcome: GeneratedRoundResult | null;
 }> => {
+  const head = outcomeQueue[0];
+  if (head?.overridden && head.overrideReason === "ADMIN_MANUAL") {
+    const analysis = await buildRiskAnalysis();
+    return {
+      applied: false,
+      protectionMode: analysis.protectionMode,
+      outcome: head,
+    };
+  }
+
   const outcome = await generateRoundResult();
 
   if (outcomeQueue.length === 0) {
@@ -64,6 +108,10 @@ export const refreshQueueHeadFromPattern = async (): Promise<{
   }
 
   const analysis = await buildRiskAnalysis();
+
+  if (outcomeQueue.length > 1 && outcomesMatch(outcomeQueue[0]!, outcomeQueue[1]!)) {
+    await dedupeAdjacentQueueSlot(1);
+  }
 
   return {
     applied: true,
@@ -119,6 +167,12 @@ export const publishResult = async (options?: { skipShift?: boolean }) => {
     const state = await loadPatternState();
     const nextIndex = state.index + outcomeQueue.length;
     outcomeQueue.push(await buildPreviewOutcome(state.family, nextIndex));
+  }
+
+  for (let index = 1; index < outcomeQueue.length; index += 1) {
+    if (outcomesMatch(outcomeQueue[index - 1]!, outcomeQueue[index]!)) {
+      await dedupeAdjacentQueueSlot(index);
+    }
   }
 
   return outcomeQueue;
