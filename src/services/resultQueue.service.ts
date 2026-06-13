@@ -8,6 +8,7 @@ import {
   readPatternColorAt,
 } from "./patternEngine.service";
 import { bestNumberForColor } from "./colorBalance.service";
+import { isFollowQueueResultEnabled } from "./followQueueResult.service";
 import { buildRiskAnalysis, fetchCurrentRoundBets } from "./riskAnalysis.service";
 import { outcomeFromColor, RoundOutcome } from "../utils/resultEngine";
 
@@ -67,8 +68,9 @@ const buildPreviewQueueFromState = async (count: number) => {
   const previews: GeneratedRoundResult[] = [];
 
   for (let offset = 0; offset < colors.length; offset += 1) {
-    // Slot 0 must match what publish will use (house protection / trend), not raw pattern.
-    if (offset === 0) {
+    if (offset === 0 && isFollowQueueResultEnabled()) {
+      previews.push(await buildPreviewOutcome(state.family, state.index));
+    } else if (offset === 0) {
       previews.push(await generateRoundResult());
     } else {
       previews.push(await buildPreviewOutcome(state.family, state.index + offset));
@@ -101,6 +103,26 @@ export const refreshQueueHeadFromPattern = async (): Promise<{
       applied: false,
       protectionMode: analysis.protectionMode,
       outcome: head,
+    };
+  }
+
+  if (isFollowQueueResultEnabled()) {
+    const analysis = await buildRiskAnalysis();
+    if (head) {
+      return {
+        applied: false,
+        protectionMode: analysis.protectionMode,
+        outcome: head,
+      };
+    }
+
+    const state = await loadPatternState();
+    const outcome = await buildPreviewOutcome(state.family, state.index);
+    outcomeQueue.push(outcome);
+    return {
+      applied: true,
+      protectionMode: analysis.protectionMode,
+      outcome,
     };
   }
 

@@ -235,6 +235,10 @@ export const emitAdminBetPlaced = (): void => {
   getIO().to(SOCKET_ROOMS.admin).emit("admin:bet-placed", { at: new Date().toISOString() });
 };
 
+export const emitFollowQueueResultChanged = (enabled: boolean): void => {
+  getIO().to(SOCKET_ROOMS.admin).emit("admin:followQueueChanged", { enabled });
+};
+
 export const emitWalletPaymentEvent = (
   userId: string,
   event: "payment-confirmed" | "payment-rejected" | "payment-expired",

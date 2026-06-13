@@ -29,12 +29,17 @@ import {
 } from "./activeRound.service";
 import { onNewBettingRound, stopBotBetting } from "./botBets.service";
 import { finalizePublishedRound } from "./gameRound.service";
+import { isFollowQueueResultEnabled } from "./followQueueResult.service";
 
 let timer = 30;
 let isPublishing = false;
 let pendingLockRefresh: Promise<void> | null = null;
 
 const shouldRefreshQueueHead = (secondsLeft: number): boolean => {
+  if (isFollowQueueResultEnabled()) {
+    return false;
+  }
+
   if (secondsLeft <= 0) {
     return false;
   }
@@ -129,7 +134,7 @@ export const startGameTimer = () => {
               risk: formatRiskAnalysisResponse(analysis),
             });
           }
-        } else {
+        } else if (!isFollowQueueResultEnabled()) {
           const analysis = await buildRiskAnalysis();
           if (analysis.protectionMode) {
             console.warn(
@@ -159,7 +164,9 @@ export const startGameTimer = () => {
 
         startNextActiveRound();
         resetTimerForNextRound();
-        scheduleQueueHeadRefresh();
+        if (!isFollowQueueResultEnabled()) {
+          scheduleQueueHeadRefresh();
+        }
         isPublishing = false;
 
         void publishResult({ skipShift: true })

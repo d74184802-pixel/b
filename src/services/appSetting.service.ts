@@ -8,6 +8,7 @@ export const APP_SETTING_KEYS = {
   consecutiveAaaaCycles: "consecutiveAaaaCycles",
   consecutiveBbbbCycles: "consecutiveBbbbCycles",
   activeRoundState: "activeRoundState",
+  followQueueResult: "followQueueResult",
 } as const;
 
 export const DEFAULT_MINIMUM_SYSTEM_RESERVE = 5000;

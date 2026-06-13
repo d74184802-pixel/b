@@ -10,6 +10,7 @@ import { savePublishedRound } from "../services/gameRound.service";
 import {
   emitAdminQueueSnapshot,
   emitAdminQueueUpdated,
+  emitFollowQueueResultChanged,
   emitPatternChanged,
   emitResultGenerated,
 } from "../socket/socket";
@@ -27,6 +28,10 @@ import {
   loadPatternState,
 } from "../services/patternEngine.service";
 import { getPatternAnalytics } from "../services/patternAnalytics.service";
+import {
+  isFollowQueueResultEnabled,
+  setFollowQueueResultEnabled,
+} from "../services/followQueueResult.service";
 import {
   normalizeColor,
   outcomeFromColor,
@@ -91,6 +96,7 @@ export const getUpcomingResults = async (_req: AuthRequest, res: Response) => {
       pattern,
       risk: formatRiskAnalysisResponse(analysis),
       protectionMode: analysis.protectionMode,
+      followQueueResult: isFollowQueueResultEnabled(),
     });
   } catch {
     res.status(500).json({
@@ -155,17 +161,21 @@ export const editUpcomingResult = async (req: AuthRequest, res: Response) => {
 
 export const publishUpcomingResult = async (req: AuthRequest, res: Response) => {
   try {
-    const patternRefresh = await refreshQueueHeadFromPattern();
-    const currentResult = patternRefresh.outcome ?? getQueue()[0];
+    let currentResult = getQueue()[0];
+
+    if (!isFollowQueueResultEnabled()) {
+      const patternRefresh = await refreshQueueHeadFromPattern();
+      currentResult = patternRefresh.outcome ?? getQueue()[0];
+
+      if (patternRefresh.protectionMode) {
+        console.warn(
+          "Admin publish: no fully safe outcome — using least-damage result."
+        );
+      }
+    }
 
     if (!currentResult) {
       return res.status(500).json({ message: "No result available to publish" });
-    }
-
-    if (patternRefresh.protectionMode) {
-      console.warn(
-        "Admin publish: no fully safe outcome — using least-damage result."
-      );
     }
 
     await savePublishedRound(currentResult);
@@ -210,6 +220,12 @@ export const publishUpcomingResult = async (req: AuthRequest, res: Response) => 
 
 export const applyRiskToQueue = async (_req: AuthRequest, res: Response) => {
   try {
+    if (isFollowQueueResultEnabled()) {
+      return res.status(409).json({
+        message: "Follow Queue is enabled — disable it to apply house protection to slot 1.",
+      });
+    }
+
     const patternRefresh = await refreshQueueHeadFromPattern();
     const queue = getQueue();
 
@@ -222,6 +238,40 @@ export const applyRiskToQueue = async (_req: AuthRequest, res: Response) => {
       current: queue[0],
       outcome: patternRefresh.outcome,
       protectionMode: patternRefresh.protectionMode,
+    });
+  } catch {
+    return res.status(500).json({ message: "Server Error" });
+  }
+};
+
+export const setFollowQueueResult = async (req: AuthRequest, res: Response) => {
+  try {
+    const { enabled } = req.body;
+
+    if (typeof enabled !== "boolean") {
+      return res.status(400).json({ message: "enabled must be a boolean" });
+    }
+
+    await setFollowQueueResultEnabled(enabled);
+    emitFollowQueueResultChanged(enabled);
+
+    if (!enabled) {
+      await refreshQueueHeadFromPattern();
+      emitAdminQueueSnapshot();
+    }
+
+    await logAudit({
+      req,
+      action: "ADMIN_FOLLOW_QUEUE_TOGGLE",
+      resource: "result-queue",
+      metadata: { enabled },
+    });
+
+    return res.json({
+      message: enabled
+        ? "Follow Queue enabled — slot 1 will publish exactly as shown."
+        : "Follow Queue disabled — house protection may adjust slot 1 again.",
+      followQueueResult: enabled,
     });
   } catch {
     return res.status(500).json({ message: "Server Error" });

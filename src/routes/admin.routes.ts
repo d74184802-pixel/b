@@ -9,6 +9,7 @@ import {
   getSystemWallet,
   getUpcomingResults,
   publishUpcomingResult,
+  setFollowQueueResult,
 } from "../controllers/admin.controller";
 
 import { adminMiddleware } from "../middleware/admin.middleware";
@@ -54,6 +55,8 @@ router.get("/pattern/status", getPatternStatus);
 router.get("/pattern/analytics", getPatternAnalyticsAdmin);
 
 router.get("/upcoming-results", getUpcomingResults);
+
+router.put("/settings/follow-queue", setFollowQueueResult);
 
 router.put("/edit-result", editUpcomingResult);
 

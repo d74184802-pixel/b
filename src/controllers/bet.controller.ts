@@ -4,6 +4,7 @@ import { getBotBetsForRound } from "../services/botBets.service";
 import { toPublicRoundBet } from "../services/roundBetsFeed.service";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import { refreshQueueHeadFromPattern } from "../services/resultQueue.service";
+import { isFollowQueueResultEnabled } from "../services/followQueueResult.service";
 import {
   emitAdminBetPlaced,
   emitAdminQueueSnapshot,
@@ -13,6 +14,9 @@ import {
 let betQueueRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 const scheduleQueueRefreshAfterBet = (): void => {
+  if (isFollowQueueResultEnabled()) {
+    return;
+  }
   if (betQueueRefreshTimer) {
     clearTimeout(betQueueRefreshTimer);
   }
