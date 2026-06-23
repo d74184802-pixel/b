@@ -2,8 +2,9 @@ import { applyWinFee } from "../../utils/winFee";
 import { computePayout, sampleCrashPoint } from "../../utils/aviator/aviatorMath";
 import {
   getMinimumSystemReserve,
-  getSystemWalletBalance,
 } from "../riskAnalysis.service";
+import { getSystemWalletBalance } from "../systemWallet.service";
+import { consumeForcedAviatorCrashPoint } from "./aviatorMaintenance.service";
 
 export type AviatorBetRiskInput = {
   amount: number;
@@ -84,6 +85,16 @@ export async function resolveAviatorCrashPoint(
   riskAdjusted: boolean;
   overrideReason: string | null;
 }> {
+  const forcedCrash = await consumeForcedAviatorCrashPoint();
+
+  if (forcedCrash !== null) {
+    return {
+      crashPoint: forcedCrash,
+      riskAdjusted: true,
+      overrideReason: "ADMIN_FORCED_CRASH",
+    };
+  }
+
   const randomCrash = sampleCrashPoint();
 
   if (bets.length === 0) {
@@ -95,7 +106,7 @@ export async function resolveAviatorCrashPoint(
   }
 
   const [systemBalance, minimumReserve] = await Promise.all([
-    getSystemWalletBalance(),
+    getSystemWalletBalance("aviator"),
     getMinimumSystemReserve(),
   ]);
 

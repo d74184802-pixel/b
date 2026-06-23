@@ -5,6 +5,16 @@ import {
 } from "../services/aviator/aviatorRisk.service";
 
 describe("aviatorRisk", () => {
+  it("normalizes admin crash values to two decimals", async () => {
+    const { normalizeAviatorCrashPoint } = await import(
+      "../services/aviator/aviatorMaintenance.service"
+    );
+
+    expect(normalizeAviatorCrashPoint(2.456)).toBe(2.45);
+    expect(normalizeAviatorCrashPoint(0.5)).toBeNull();
+    expect(normalizeAviatorCrashPoint(101)).toBeNull();
+  });
+
   it("caps crash when uncashed bets would breach reserve", () => {
     const bets = [{ amount: 5000, autoCashOut: null }];
     const maxSafe = computeMaxSafeAviatorCrashPoint(5000, 8000, bets);

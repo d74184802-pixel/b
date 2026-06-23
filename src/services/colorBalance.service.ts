@@ -64,19 +64,22 @@ export const bestNumberForColor = (
   bets: RiskBetInput[]
 ): number => {
   const candidates = numbersForColor(color);
-  let bestNumber = candidates[0];
   let lowestPayout = Number.POSITIVE_INFINITY;
+  const tiedNumbers: number[] = [];
 
   for (const number of candidates) {
     const payout = calculateTotalPayout(bets, outcomeFromColor(color, number));
 
     if (payout < lowestPayout) {
       lowestPayout = payout;
-      bestNumber = number;
+      tiedNumbers.length = 0;
+      tiedNumbers.push(number);
+    } else if (payout === lowestPayout) {
+      tiedNumbers.push(number);
     }
   }
 
-  return bestNumber;
+  return tiedNumbers[Math.floor(Math.random() * tiedNumbers.length)]!;
 };
 
 export const analyzeColorOutcome = (

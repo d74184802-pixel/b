@@ -8,7 +8,7 @@ import {
   debitUserBalance,
   WalletOperationError,
 } from "../../utils/security/wallet";
-import { applyAviatorHouseSettlement } from "../aviator/aviatorHouse.service";
+import { applyGameHouseSettlement } from "../aviator/aviatorHouse.service";
 import { InstantBetError } from "./instantBet.service";
 import type { BombPlayBody } from "../../validators/instant.validator";
 
@@ -141,7 +141,7 @@ async function settleBombRoundInTx(
     balance = user.balance;
   }
 
-  await applyAviatorHouseSettlement(tx, {
+  await applyGameHouseSettlement(tx, "instant_bomb", {
     stake: amount,
     netPayout,
     winFee: fee,

@@ -14,7 +14,8 @@ import {
   debitUserBalance,
   WalletOperationError,
 } from "../../utils/security/wallet";
-import { applyAviatorHouseSettlement } from "../aviator/aviatorHouse.service";
+import { applyGameHouseSettlement } from "../aviator/aviatorHouse.service";
+import { instantGameToWallet } from "../systemWallet.service";
 import type {
   DicePlayBody,
   PlinkoPlayBody,
@@ -93,7 +94,7 @@ export async function playInstantGame(input: {
         userBalance = user.balance;
       }
 
-      await applyAviatorHouseSettlement(tx, {
+      await applyGameHouseSettlement(tx, instantGameToWallet(input.game), {
         stake: input.body.amount,
         netPayout,
         winFee: fee,

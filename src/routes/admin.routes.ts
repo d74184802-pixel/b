@@ -29,6 +29,11 @@ import {
   getAdminAgents,
   toggleAgent,
 } from "../controllers/addMoney.controller";
+import {
+  clearAviatorForcedCrashAdmin,
+  getAviatorForcedCrashAdmin,
+  setAviatorForcedCrashAdmin,
+} from "../controllers/aviatorAdmin.controller";
 
 const router = express.Router();
 
@@ -61,5 +66,9 @@ router.put("/settings/follow-queue", setFollowQueueResult);
 router.put("/edit-result", editUpcomingResult);
 
 router.post("/publish-result", publishUpcomingResult);
+
+router.get("/aviator/forced-crash", getAviatorForcedCrashAdmin);
+router.put("/aviator/forced-crash", setAviatorForcedCrashAdmin);
+router.delete("/aviator/forced-crash", clearAviatorForcedCrashAdmin);
 
 export default router;

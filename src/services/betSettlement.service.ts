@@ -5,7 +5,7 @@ import { getActiveRoundId } from "./activeRound.service";
 import { distributeReferralCommission } from "./referralCommission.service";
 import { GameColor } from "../utils/resultEngine";
 import { applyWinFee } from "../utils/winFee";
-import { creditSystemWallet } from "./referralCommission.service";
+import { creditSystemWallet } from "./systemWallet.service";
 
 const COLOR_MULTIPLIERS: Record<GameColor, number> = {
   RED: 2,
@@ -79,7 +79,7 @@ export const settleBetsForOutcome = async (
           where: { id: bet.userId },
           data: { balance: { increment: netPayout } },
         });
-        await creditSystemWallet(tx, fee);
+        await creditSystemWallet(tx, fee, "color");
       }
     }
   });

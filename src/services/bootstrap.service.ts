@@ -6,6 +6,7 @@ import { initializeActiveRound } from "./activeRound.service";
 import { initializeBotBets } from "./botBets.service";
 import { loadFollowQueueResultSetting } from "./followQueueResult.service";
 import { initializeQueue } from "./resultQueue.service";
+import { ensureAllSystemWallets } from "./systemWallet.service";
 
 const maskDatabaseUrl = (url: string): string => {
   try {
@@ -94,6 +95,7 @@ export const connectDatabase = async (): Promise<void> => {
 
 export const bootstrapApplication = async (): Promise<void> => {
   await connectDatabase();
+  await ensureAllSystemWallets();
   await ensureAdminPasscodeSetting();
   await ensurePatternSettings();
   await loadFollowQueueResultSetting();

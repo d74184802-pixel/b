@@ -20,31 +20,16 @@ import {
   DEFAULT_MINIMUM_SYSTEM_RESERVE,
   getAppSettingNumber,
 } from "./appSetting.service";
+import {
+  ensureSystemWallet as ensureGameSystemWallet,
+  getSystemWalletBalance as getGameSystemWalletBalance,
+  getSystemWalletId,
+  listSystemWallets,
+} from "./systemWallet.service";
 
-const DEFAULT_SYSTEM_BALANCE = 5000;
-const SYSTEM_WALLET_ID = "house-wallet";
-
-export const ensureSystemWallet = async () => {
-  const existing = await prisma.systemWallet.findFirst({
-    orderBy: { updatedAt: "desc" },
-  });
-
-  if (existing) {
-    return existing;
-  }
-
-  return prisma.systemWallet.create({
-    data: {
-      id: SYSTEM_WALLET_ID,
-      balance: DEFAULT_SYSTEM_BALANCE,
-    },
-  });
-};
-
-export const getSystemWalletBalance = async (): Promise<number> => {
-  const wallet = await ensureSystemWallet();
-  return wallet.balance;
-};
+export const ensureSystemWallet = () => ensureGameSystemWallet("color");
+export const getSystemWalletBalance = () => getGameSystemWalletBalance("color");
+export { listSystemWallets };
 
 export const getMinimumSystemReserve = async (): Promise<number> => {
   return getAppSettingNumber(
@@ -119,14 +104,10 @@ export const applySystemWalletSettlement = async (
   const minimumReserve = await getMinimumSystemReserve();
 
   return prisma.$transaction(async (tx) => {
+    const walletId = getSystemWalletId("color");
     const wallet =
-      (await tx.systemWallet.findFirst({ orderBy: { updatedAt: "desc" } })) ??
-      (await tx.systemWallet.create({
-        data: {
-          id: SYSTEM_WALLET_ID,
-          balance: DEFAULT_SYSTEM_BALANCE,
-        },
-      }));
+      (await tx.systemWallet.findUnique({ where: { id: walletId } })) ??
+      (await ensureGameSystemWallet("color"));
 
     if (bets.length === 0) {
       return wallet.balance;
@@ -146,7 +127,6 @@ export const applySystemWalletSettlement = async (
       const platformFee = calculatePlatformFee(bet.amount);
       const netPayout = grossWin > 0 ? applyWinFee(grossWin).netPayout : 0;
 
-      // Stake in, winner paid out, 10% platform fee reserved (referral split runs in settleBets).
       houseDelta += bet.amount - netPayout - platformFee;
     }
 

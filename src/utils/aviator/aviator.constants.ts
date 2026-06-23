@@ -14,4 +14,5 @@ export const AVIATOR_HIGH_PAYOUT_AUDIT_THRESHOLD = 10_000;
 export const APP_SETTING_KEYS = {
   aviatorActiveRoundId: "aviator_active_round_id",
   aviatorPaused: "aviator_paused",
+  aviatorForcedCrash: "aviator_forced_crash",
 } as const;

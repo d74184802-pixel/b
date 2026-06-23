@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeColorOutcome,
+  bestNumberForColor,
   pickFallbackOutcome,
   pickSmartOverrideColor,
   scoreCandidateColor,
@@ -19,6 +20,7 @@ import {
 import {
   getColorFromNumber,
   type GameColor,
+  numbersForColor,
   outcomeFromColor,
   outcomeFromNumber,
 } from "../utils/resultEngine";
@@ -98,6 +100,27 @@ describe("trendEngine", () => {
 });
 
 describe("colorBalance", () => {
+  it("randomizes among tied lowest-payout numbers when no number bets", () => {
+    const results = new Set<number>();
+
+    for (let index = 0; index < 40; index += 1) {
+      results.add(bestNumberForColor("GREEN", []));
+      results.add(bestNumberForColor("RED", []));
+    }
+
+    expect(results.has(1)).toBe(true);
+    expect(results.has(2)).toBe(true);
+    expect([...results].every((number) => numbersForColor("GREEN").includes(number) || numbersForColor("RED").includes(number))).toBe(true);
+    expect(results.size).toBeGreaterThan(2);
+  });
+
+  it("picks the only lowest-payout number when number bets differ", () => {
+    const bets = [{ type: "NUMBER" as const, color: null, number: 1, amount: 1000 }];
+
+    expect(bestNumberForColor("GREEN", bets)).not.toBe(1);
+    expect(numbersForColor("GREEN")).toContain(bestNumberForColor("GREEN", bets));
+  });
+
   it("keeps balance above minimum reserve", () => {
     const analysis = analyzeColorOutcome(
       10000,

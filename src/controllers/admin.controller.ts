@@ -22,6 +22,7 @@ import {
   evaluateAdminOutcomeOverride,
   formatOutcomeRisk,
   formatRiskAnalysisResponse,
+  listSystemWallets,
 } from "../services/riskAnalysis.service";
 import {
   getPatternAdminSnapshot,
@@ -40,12 +41,20 @@ import {
 
 export const getSystemWallet = async (_req: AuthRequest, res: Response) => {
   try {
-    const wallet = await ensureSystemWallet();
+    const wallets = await listSystemWallets();
+    const colorWallet = wallets.find((wallet) => wallet.game === "color");
 
     return res.json({
-      id: wallet.id,
-      balance: wallet.balance,
-      updatedAt: wallet.updatedAt,
+      wallets: wallets.map((wallet) => ({
+        game: wallet.game,
+        label: wallet.label,
+        id: wallet.id,
+        balance: wallet.balance,
+        updatedAt: wallet.updatedAt,
+      })),
+      id: colorWallet?.id ?? wallets[0]?.id,
+      balance: colorWallet?.balance ?? wallets[0]?.balance ?? 0,
+      updatedAt: colorWallet?.updatedAt ?? wallets[0]?.updatedAt,
     });
   } catch {
     return res.status(500).json({ message: "Server Error" });
