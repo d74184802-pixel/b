@@ -20,6 +20,8 @@ import { OtpType } from "@prisma/client";
 import {
   generateUniqueReferralCode,
   getReferralStatus,
+  getSignupBalanceForReferral,
+  REFERRAL_SIGNUP_BONUS,
   resolveReferrer,
 } from "../services/referral.service";
 
@@ -88,7 +90,7 @@ export const register = async (req: Request, res: Response) => {
         email: buildOtpOnlyEmail(phone),
         phone,
         password: hashedPassword,
-        balance: 0,
+        balance: getSignupBalanceForReferral(referredById),
         referralCode: userReferralCode,
         referralCodeActive: true,
         referredById,
@@ -104,7 +106,10 @@ export const register = async (req: Request, res: Response) => {
     return res.status(201).json({
       token,
       user: sanitizeUser(user),
-      message: "Registration successful.",
+      message: referredById
+        ? `Registration successful. You received ₹${REFERRAL_SIGNUP_BONUS} referral bonus.`
+        : "Registration successful.",
+      referralBonus: referredById ? REFERRAL_SIGNUP_BONUS : 0,
     });
   } catch (error) {
     if (error instanceof InvalidPhoneError) {

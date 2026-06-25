@@ -10,6 +10,8 @@ import { buildOtpOnlyEmail, hashOtpOnlyPassword } from "../utils/otp/otpOnlyUser
 import { logLoginAttempt } from "../services/audit.service";
 import {
   generateUniqueReferralCode,
+  getSignupBalanceForReferral,
+  REFERRAL_SIGNUP_BONUS,
   resolveReferrer,
 } from "../services/referral.service";
 import {
@@ -184,7 +186,7 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
         email: buildOtpOnlyEmail(phone),
         phone,
         password: hashedPassword,
-        balance: 0,
+        balance: getSignupBalanceForReferral(referredById),
         referralCode: userReferralCode,
         referralCodeActive: true,
         referredById,
@@ -205,7 +207,10 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
     return res.status(201).json({
       token,
       user: sanitizeUser(user),
-      message: "Registration successful.",
+      message: referredById
+        ? `Registration successful. You received ₹${REFERRAL_SIGNUP_BONUS} referral bonus.`
+        : "Registration successful.",
+      referralBonus: referredById ? REFERRAL_SIGNUP_BONUS : 0,
     });
   } catch (error) {
     if (error instanceof InvalidPhoneError) {

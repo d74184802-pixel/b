@@ -1,12 +1,19 @@
 import { Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
-import {
-  getReferralEarningsSummary,
-  REFERRAL_COMMISSION_PLAN,
-} from "./referralCommission.service";
 
 const REFERRAL_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const MIN_PLAY_AMOUNT_FOR_WITHDRAWAL = 100;
+export const REFERRAL_SIGNUP_BONUS = 100;
+
+export const REFERRAL_SIGNUP_PLAN = {
+  signupBonus: REFERRAL_SIGNUP_BONUS,
+  description:
+    "New users who sign up with a valid referral code receive ₹100 in their wallet.",
+} as const;
+
+export const getSignupBalanceForReferral = (
+  referredById: string | null
+): number => (referredById ? REFERRAL_SIGNUP_BONUS : 0);
 
 export const generateUniqueReferralCode = async (): Promise<string> => {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -94,6 +101,7 @@ export const getReferralStatus = async (userId: string) => {
     select: {
       referralCode: true,
       role: true,
+      referredById: true,
       referredBy: {
         select: { id: true, name: true, referralCode: true },
       },
@@ -107,7 +115,6 @@ export const getReferralStatus = async (userId: string) => {
     return null;
   }
 
-  const earnings = await getReferralEarningsSummary(userId);
   const canInviteOthers = canUserInviteViaReferral(user.role);
   const referredUserCount = user._count.referrals;
 
@@ -118,7 +125,8 @@ export const getReferralStatus = async (userId: string) => {
     referredUserCount,
     referredBy: user.referredBy,
     canInviteOthers,
-    commissionPlan: REFERRAL_COMMISSION_PLAN,
-    earnings,
+    signupBonus: REFERRAL_SIGNUP_BONUS,
+    signupPlan: REFERRAL_SIGNUP_PLAN,
+    receivedSignupBonus: user.referredById ? REFERRAL_SIGNUP_BONUS : 0,
   };
 };
