@@ -1,9 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
+import { creditSystemWallet, type SystemWalletGame } from "./systemWallet.service";
 
 export const PLATFORM_FEE_RATE = 0.1;
 
 const LEVEL_COMMISSION_RATES = [0.3, 0.2, 0.1] as const;
+const COLOR_GAME_WALLET: SystemWalletGame = "color";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -91,10 +93,6 @@ export async function distributeReferralCommission(
   tx: Prisma.TransactionClient,
   bet: { id: string; userId: string; amount: number }
 ): Promise<void> {
-  void tx;
-  void bet;
-
-  /*
   const { id: betId, userId, amount: betAmount } = bet;
 
   if (betAmount <= 0) {
@@ -134,10 +132,8 @@ export async function distributeReferralCommission(
   }
 
   await creditSystemWallet(tx, systemShare, COLOR_GAME_WALLET);
-  */
 }
 
-/*
 export const REFERRAL_COMMISSION_PLAN = {
   platformFeePercent: 10,
   levels: [
@@ -189,4 +185,3 @@ export async function getReferralEarningsSummary(referrerId: string) {
     countsByLevel,
   };
 }
-*/

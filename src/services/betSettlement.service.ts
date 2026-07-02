@@ -2,7 +2,7 @@ import { Bet, Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { Outcome } from "./resultQueue.service";
 import { getActiveRoundId } from "./activeRound.service";
-// import { distributeReferralCommission } from "./referralCommission.service";
+import { distributeReferralCommission } from "./referralCommission.service";
 import { GameColor } from "../utils/resultEngine";
 import { applyWinFee } from "../utils/winFee";
 import { creditSystemWallet } from "./systemWallet.service";
@@ -68,13 +68,11 @@ export const settleBetsForOutcome = async (
         data: { status, winAmount: netPayout },
       });
 
-      /*
       await distributeReferralCommission(tx, {
         id: bet.id,
         userId: bet.userId,
         amount: bet.amount,
       });
-      */
 
       if (netPayout > 0) {
         await tx.user.update({

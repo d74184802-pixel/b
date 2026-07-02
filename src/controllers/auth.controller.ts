@@ -22,6 +22,7 @@ import {
   getReferralStatus,
   getSignupBalanceForReferral,
   REFERRAL_SIGNUP_BONUS,
+  REFERRAL_REFERRER_BONUS,
   resolveReferrer,
 } from "../services/referral.service";
 
@@ -84,18 +85,29 @@ export const register = async (req: Request, res: Response) => {
     const hashedPassword = await bcrypt.hash(password, 10);
     const userReferralCode = await generateUniqueReferralCode();
 
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email: buildOtpOnlyEmail(phone),
-        phone,
-        password: hashedPassword,
-        balance: getSignupBalanceForReferral(referredById),
-        referralCode: userReferralCode,
-        referralCodeActive: true,
-        referredById,
-        isPhoneVerified: true,
-      },
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name,
+          email: buildOtpOnlyEmail(phone),
+          phone,
+          password: hashedPassword,
+          balance: getSignupBalanceForReferral(referredById),
+          referralCode: userReferralCode,
+          referralCodeActive: true,
+          referredById,
+          isPhoneVerified: true,
+        },
+      });
+
+      if (referredById) {
+        await tx.user.update({
+          where: { id: referredById },
+          data: { balance: { increment: REFERRAL_REFERRER_BONUS } },
+        });
+      }
+
+      return created;
     });
 
     const token = await issueUserAccessToken({
