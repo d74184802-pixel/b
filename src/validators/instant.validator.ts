@@ -45,7 +45,43 @@ export const wheelPlaySchema = z.object({
   amount: amountSchema,
 });
 
+export const roulettePlaySchema = z
+  .object({
+    amount: amountSchema,
+    bet: z.enum(["red", "black", "odd", "even", "low", "high", "number"]),
+    number: z.coerce.number().int().min(0).max(36).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.bet === "number" && data.number === undefined) {
+      ctx.addIssue({ code: "custom", message: "Pick a number 0–36", path: ["number"] });
+    }
+  });
+
+export const andarBaharPlaySchema = z.object({
+  amount: amountSchema,
+  side: z.enum(["andar", "bahar"]),
+});
+
+export const teenPattiPlaySchema = z.object({
+  amount: amountSchema,
+  bet: z.enum(["player", "dealer"]),
+});
+
+export const horseRacingPlaySchema = z.object({
+  amount: amountSchema,
+  horse: z.coerce.number().int().min(0).max(4),
+});
+
+export const monopolyPlaySchema = z.object({
+  amount: amountSchema,
+});
+
 export type BombPlayBody = z.infer<typeof bombPlaySchema>;
 export type DicePlayBody = z.infer<typeof dicePlaySchema>;
 export type PlinkoPlayBody = z.infer<typeof plinkoPlaySchema>;
 export type WheelPlayBody = z.infer<typeof wheelPlaySchema>;
+export type RoulettePlayBody = z.infer<typeof roulettePlaySchema>;
+export type AndarBaharPlayBody = z.infer<typeof andarBaharPlaySchema>;
+export type TeenPattiPlayBody = z.infer<typeof teenPattiPlaySchema>;
+export type HorseRacingPlayBody = z.infer<typeof horseRacingPlaySchema>;
+export type MonopolyPlayBody = z.infer<typeof monopolyPlaySchema>;

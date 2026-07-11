@@ -1,10 +1,14 @@
-import { InstantGameType } from "@prisma/client";
+import { InstantGameType, Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { emitWalletBalanceUpdate } from "../../socket/aviatorSocket";
 import {
-  isPlinkoLossBucket,
+  resolveAndarBahar,
   resolveDice,
+  resolveHorseRacing,
+  resolveMonopoly,
   resolvePlinko,
+  resolveRoulette,
+  resolveTeenPatti,
   resolveWheel,
   type DiceChoice,
 } from "../../utils/instant/instant.math";
@@ -17,8 +21,13 @@ import {
 import { applyGameHouseSettlement } from "../aviator/aviatorHouse.service";
 import { instantGameToWallet } from "../systemWallet.service";
 import type {
+  AndarBaharPlayBody,
   DicePlayBody,
+  HorseRacingPlayBody,
+  MonopolyPlayBody,
   PlinkoPlayBody,
+  RoulettePlayBody,
+  TeenPattiPlayBody,
   WheelPlayBody,
 } from "../../validators/instant.validator";
 
@@ -32,7 +41,15 @@ export class InstantBetError extends Error {
   }
 }
 
-type PlayBody = DicePlayBody | PlinkoPlayBody | WheelPlayBody;
+type PlayBody =
+  | DicePlayBody
+  | PlinkoPlayBody
+  | WheelPlayBody
+  | RoulettePlayBody
+  | AndarBaharPlayBody
+  | TeenPattiPlayBody
+  | HorseRacingPlayBody
+  | MonopolyPlayBody;
 
 function resolveOutcome(game: InstantGameType, body: PlayBody) {
   switch (game) {
@@ -45,18 +62,44 @@ function resolveOutcome(game: InstantGameType, body: PlayBody) {
       return resolvePlinko({});
     case InstantGameType.WHEEL:
       return resolveWheel({});
+    case InstantGameType.ROULETTE:
+      return resolveRoulette({
+        bet: (body as RoulettePlayBody).bet,
+        number: (body as RoulettePlayBody).number,
+      });
+    case InstantGameType.ANDAR_BAHAR:
+      return resolveAndarBahar({ side: (body as AndarBaharPlayBody).side });
+    case InstantGameType.TEEN_PATTI:
+      return resolveTeenPatti({ bet: (body as TeenPattiPlayBody).bet });
+    case InstantGameType.HORSE_RACING:
+      return resolveHorseRacing({ horse: (body as HorseRacingPlayBody).horse });
+    case InstantGameType.MONOPOLY:
+      return resolveMonopoly({});
     default:
       throw new InstantBetError("Unsupported game");
   }
 }
 
-function buildChoice(game: InstantGameType, body: PlayBody): DiceChoice | Record<string, never> {
+function buildChoice(game: InstantGameType, body: PlayBody): Prisma.InputJsonObject {
   switch (game) {
     case InstantGameType.DICE:
       return {
         mode: (body as DicePlayBody).mode,
         ...((body as DicePlayBody).value !== undefined ? { value: (body as DicePlayBody).value } : {}),
       };
+    case InstantGameType.ROULETTE:
+      return {
+        bet: (body as RoulettePlayBody).bet,
+        ...((body as RoulettePlayBody).number !== undefined
+          ? { number: (body as RoulettePlayBody).number }
+          : {}),
+      };
+    case InstantGameType.ANDAR_BAHAR:
+      return { side: (body as AndarBaharPlayBody).side };
+    case InstantGameType.TEEN_PATTI:
+      return { bet: (body as TeenPattiPlayBody).bet };
+    case InstantGameType.HORSE_RACING:
+      return { horse: (body as HorseRacingPlayBody).horse };
     default:
       return {};
   }
@@ -71,9 +114,7 @@ export async function playInstantGame(input: {
   const grossWin = roundMoney(input.body.amount * rawOutcome.multiplier);
   const { netPayout, fee } = applyWinFee(grossWin);
   const won =
-    input.game === InstantGameType.PLINKO && "bucket" in rawOutcome
-      ? !isPlinkoLossBucket(rawOutcome.bucket)
-      : netPayout > input.body.amount;
+    "won" in rawOutcome ? Boolean(rawOutcome.won) : netPayout > input.body.amount;
   const outcome = { ...rawOutcome, won };
   const choice = buildChoice(input.game, input.body);
 

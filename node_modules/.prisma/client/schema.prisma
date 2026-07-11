@@ -23,6 +23,11 @@ enum InstantGameType {
   DICE
   PLINKO
   WHEEL
+  ROULETTE
+  ANDAR_BAHAR
+  TEEN_PATTI
+  HORSE_RACING
+  MONOPOLY
 }
 
 enum AddMoneyStatus {

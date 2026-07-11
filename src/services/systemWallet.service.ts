@@ -12,6 +12,11 @@ export const SYSTEM_WALLET_GAMES = [
   "instant_dice",
   "instant_plinko",
   "instant_wheel",
+  "instant_roulette",
+  "instant_andar_bahar",
+  "instant_teen_patti",
+  "instant_horse_racing",
+  "instant_monopoly",
 ] as const;
 
 export type SystemWalletGame = (typeof SYSTEM_WALLET_GAMES)[number];
@@ -23,6 +28,11 @@ const WALLET_IDS: Record<SystemWalletGame, string> = {
   instant_dice: "house-wallet-instant-dice",
   instant_plinko: "house-wallet-instant-plinko",
   instant_wheel: "house-wallet-instant-wheel",
+  instant_roulette: "house-wallet-instant-roulette",
+  instant_andar_bahar: "house-wallet-instant-andar-bahar",
+  instant_teen_patti: "house-wallet-instant-teen-patti",
+  instant_horse_racing: "house-wallet-instant-horse-racing",
+  instant_monopoly: "house-wallet-instant-monopoly",
 };
 
 export const SYSTEM_WALLET_LABELS: Record<SystemWalletGame, string> = {
@@ -32,6 +42,11 @@ export const SYSTEM_WALLET_LABELS: Record<SystemWalletGame, string> = {
   instant_dice: "Dice",
   instant_plinko: "Plinko",
   instant_wheel: "Wheel",
+  instant_roulette: "Roulette",
+  instant_andar_bahar: "Andar Bahar",
+  instant_teen_patti: "Teen Patti",
+  instant_horse_racing: "Horse Racing",
+  instant_monopoly: "Monopoly",
 };
 
 export type SystemWalletRecord = {
@@ -57,6 +72,16 @@ export const instantGameToWallet = (
       return "instant_plinko";
     case InstantGameType.WHEEL:
       return "instant_wheel";
+    case InstantGameType.ROULETTE:
+      return "instant_roulette";
+    case InstantGameType.ANDAR_BAHAR:
+      return "instant_andar_bahar";
+    case InstantGameType.TEEN_PATTI:
+      return "instant_teen_patti";
+    case InstantGameType.HORSE_RACING:
+      return "instant_horse_racing";
+    case InstantGameType.MONOPOLY:
+      return "instant_monopoly";
     default:
       return "instant_dice";
   }

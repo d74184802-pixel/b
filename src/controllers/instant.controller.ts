@@ -7,10 +7,15 @@ import {
   playInstantGame,
 } from "../services/instant/instantBet.service";
 import {
+  andarBaharPlaySchema,
   bombPlaySchema,
   type BombPlayBody,
   dicePlaySchema,
+  horseRacingPlaySchema,
+  monopolyPlaySchema,
   plinkoPlaySchema,
+  roulettePlaySchema,
+  teenPattiPlaySchema,
   wheelPlaySchema,
 } from "../validators/instant.validator";
 
@@ -19,6 +24,11 @@ const GAME_MAP: Record<string, InstantGameType> = {
   dice: InstantGameType.DICE,
   plinko: InstantGameType.PLINKO,
   wheel: InstantGameType.WHEEL,
+  roulette: InstantGameType.ROULETTE,
+  "andar-bahar": InstantGameType.ANDAR_BAHAR,
+  "teen-patti": InstantGameType.TEEN_PATTI,
+  "horse-racing": InstantGameType.HORSE_RACING,
+  monopoly: InstantGameType.MONOPOLY,
 };
 
 function parseBody(game: InstantGameType, body: unknown) {
@@ -31,6 +41,16 @@ function parseBody(game: InstantGameType, body: unknown) {
       return plinkoPlaySchema.safeParse(body);
     case InstantGameType.WHEEL:
       return wheelPlaySchema.safeParse(body);
+    case InstantGameType.ROULETTE:
+      return roulettePlaySchema.safeParse(body);
+    case InstantGameType.ANDAR_BAHAR:
+      return andarBaharPlaySchema.safeParse(body);
+    case InstantGameType.TEEN_PATTI:
+      return teenPattiPlaySchema.safeParse(body);
+    case InstantGameType.HORSE_RACING:
+      return horseRacingPlaySchema.safeParse(body);
+    case InstantGameType.MONOPOLY:
+      return monopolyPlaySchema.safeParse(body);
     default:
       return { success: false as const, error: { issues: [{ message: "Unsupported game" }] } };
   }
