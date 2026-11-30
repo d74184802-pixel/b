@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "prisma generate && tsx watch src/server.ts",
-    "build": "prisma generate && tsc",
+    "build": "node ./node_modules/prisma/build/index.js generate && tsc",
     "start": "node dist/server.js",
     "test": "prisma generate && vitest run",
     "postinstall": "prisma generate",
