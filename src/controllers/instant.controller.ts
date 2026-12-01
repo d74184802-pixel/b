@@ -1,5 +1,6 @@
 import { InstantGameType } from "@prisma/client";
 import { Response } from "express";
+import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import { playBombRound } from "../services/instant/bombRound.service";
 import {
@@ -55,6 +56,22 @@ function parseBody(game: InstantGameType, body: unknown) {
       return { success: false as const, error: { issues: [{ message: "Unsupported game" }] } };
   }
 }
+
+export const getInstantHistory = async (req: AuthRequest, res: Response) => {
+  const userId = req.user?.userId;
+  if (!userId) return res.status(401).json({ message: "Unauthorized" });
+  const game = GAME_MAP[String(req.params.game ?? "").toLowerCase()];
+  if (!game) return res.status(404).json({ message: "Game not found" });
+  try {
+    const bets = await prisma.instantBet.findMany({
+      where: { userId, game }, orderBy: { createdAt: "desc" }, take: 80,
+      select: { id: true, amount: true, choice: true, outcome: true, status: true, payout: true, createdAt: true },
+    });
+    return res.json({ bets });
+  } catch {
+    return res.status(500).json({ message: "Could not load bet history" });
+  }
+};
 
 export const postInstantPlay = async (req: AuthRequest, res: Response) => {
   try {

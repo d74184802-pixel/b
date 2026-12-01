@@ -1,9 +1,11 @@
 import express from "express";
-import { postInstantPlay } from "../controllers/instant.controller";
+import { getInstantHistory, postInstantPlay } from "../controllers/instant.controller";
 import { authMiddleware, requirePlayerOrAdminRole } from "../middleware/auth.middleware";
 import { betRateLimiter } from "../middleware/rateLimit.middleware";
 
 const router = express.Router();
+
+router.get("/:game/history", authMiddleware, requirePlayerOrAdminRole, getInstantHistory);
 
 router.post(
   "/:game/play",
