@@ -2,6 +2,7 @@ import { Response } from "express";
 import { Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
+import { parsePublicUserId } from "../utils/publicUserId";
 import {
   assertTransferAllowed,
   canRolePerformTransfers,
@@ -81,9 +82,14 @@ export const lookupTransferRecipient = async (req: AuthRequest, res: Response) =
       return res.status(404).json({ message: "Your account was not found" });
     }
 
+    const isNumericId = /^\d+$/.test(toUserId);
+    const publicId = isNumericId ? parsePublicUserId(toUserId) : null;
+    if (isNumericId && publicId === null) {
+      return res.status(404).json({ message: "Recipient not found" });
+    }
     const toUser = await prisma.user.findUnique({
-      where: { id: toUserId },
-      select: { id: true, name: true, phone: true, role: true, balance: true },
+      where: publicId === null ? { id: toUserId } : { publicId },
+      select: { id: true, publicId: true, name: true, phone: true, role: true, balance: true },
     });
 
     if (!toUser) {
