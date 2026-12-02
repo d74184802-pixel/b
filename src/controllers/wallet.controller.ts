@@ -224,6 +224,22 @@ export const createWithdrawalRequest = async (
   }
 };
 
+export const getWithdrawalHistory = async (req: AuthRequest, res: Response) => {
+  const userId = req.user?.userId;
+  if (!userId) return res.status(401).json({ message: "Unauthorized" });
+  try {
+    const records = await prisma.withdrawalRequest.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: { id: true, amount: true, status: true, upiId: true, rejectionReason: true, createdAt: true, withdrawalAgent: { select: { name: true } } },
+    });
+    return res.json(records.map(({ withdrawalAgent, ...record }) => ({ ...record, agentName: withdrawalAgent?.name ?? null })));
+  } catch {
+    return res.status(500).json({ message: "Unable to load withdrawal records" });
+  }
+};
+
 export const getWalletTransactions = async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.userId;

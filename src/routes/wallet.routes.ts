@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   createWithdrawalRequest,
   getWalletTransactions,
+  getWithdrawalHistory,
   getWithdrawAgents,
 } from "../controllers/wallet.controller";
 import {
@@ -26,6 +27,7 @@ router.use(authMiddleware);
 
 router.get("/withdraw-agents", getWithdrawAgents);
 router.get("/transactions", getWalletTransactions);
+router.get("/withdrawal-history", getWithdrawalHistory);
 router.post("/send-otp", sendWalletVerificationOtp);
 router.post("/verify-otp", verifyWalletVerificationOtp);
 router.post(
