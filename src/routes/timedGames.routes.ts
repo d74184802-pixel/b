@@ -1,3 +1,4 @@
+import { maskPhone } from "../utils/maskPhone";
 import { Router } from "express";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -5,7 +6,7 @@ import { prisma } from "../config/prisma";
 import { authMiddleware, type AuthRequest } from "../middleware/auth.middleware";
 import { betRateLimiter } from "../middleware/rateLimit.middleware";
 import { getTimedColorRound, type TimedColorGame } from "../services/timedColorSchedule";
-import { normalizeColor } from "../utils/resultEngine";
+import { outcomeFromNumber, normalizeColor } from "../utils/resultEngine";
 import { choosePatternResult, loadPatternState, getPatternString } from "../services/patternEngine.service";
 import { getMinimumSystemReserve } from "../services/riskAnalysis.service";
 import { calculateWinAmount } from "../services/betSettlement.service";
@@ -36,10 +37,10 @@ router.get("/:game", async (req: AuthRequest, res) => {
   const [results, orders, everyone, user] = await Promise.all([
     prisma.timedColorRound.findMany({ where: { game, status: "SETTLED" }, orderBy: { endsAt: "desc" }, take: 50 }),
     prisma.bet.findMany({ where: { userId, game }, orderBy: { createdAt: "desc" }, take: 50 }),
-    prisma.bet.findMany({ where: { roundId: round.id, game }, select: { id: true, amount: true, color: true, number: true, status: true }, orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.bet.findMany({ where: { roundId: round.id, game }, select: { user: { select: { phone: true } }, userId: true, id: true, amount: true, color: true, number: true, status: true }, orderBy: { createdAt: "desc" }, take: 50 }),
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { balance: true } }),
   ]);
-  res.set("Cache-Control", "no-store").json({ round, results, orders, everyone, balance: user.balance, now: Date.now() });
+  res.set("Cache-Control", "no-store").json({ round, results, orders, everyone: everyone.map(({ user, userId: owner, ...order }) => ({ ...order, user: maskPhone(user.phone), isMe: owner === userId })), balance: user.balance, now: Date.now() });
 });
 
 const wager = z.object({
@@ -81,11 +82,11 @@ async function settle(id: string) {
     const claimed = await tx.timedColorRound.updateMany({ where: { id, status: "OPEN", endsAt: { lte: new Date() } }, data: { status: "SETTLED" } });
     if (!claimed.count) return;
     const round = await tx.timedColorRound.findUniqueOrThrow({ where: { id } });
-    const history = await tx.timedColorRound.findMany({ where: { game: round.game, resultColor: { not: null }, endsAt: { lt: round.endsAt } }, orderBy: { endsAt: "desc" }, take: 20 });
+    const history = await tx.timedColorRound.findMany({ where: { game: round.game, status: "SETTLED", resultColor: { not: null }, endsAt: { lt: round.endsAt } }, orderBy: { endsAt: "desc" }, take: 20 });
     const wallet = await tx.systemWallet.findUniqueOrThrow({ where: { id: getSystemWalletId("color") } });
     const bets = await tx.bet.findMany({ where: { roundId: id, status: "PENDING" }, orderBy: { userId: "asc" } });
     const period = Number(id.split("-")[1]);
-    const outcome = choosePatternResult({ family: pattern.family, index: period % getPatternString(pattern.family).length }, history.reverse().map(r => normalizeColor(r.resultColor!)), bets, wallet.balance, reserve);
+    const outcome = round.resultNumber !== null ? outcomeFromNumber(round.resultNumber) : choosePatternResult({ family: pattern.family, index: period % getPatternString(pattern.family).length }, history.reverse().map(r => normalizeColor(r.resultColor!)), bets, wallet.balance, reserve);
     let delta = 0;
     for (const bet of bets) {
       const { netPayout } = applyWinFee(calculateWinAmount(bet, outcome));
