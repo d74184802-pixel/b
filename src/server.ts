@@ -38,6 +38,7 @@ import {
   isAviatorEnabled,
 } from "./services/aviator/aviatorAvailability.service";
 import aviatorRoutes from "./routes/aviator.routes";
+import timedGames, { startTimedGames } from "./routes/timedGames.routes";
 import instantRoutes from "./routes/instant.routes";
 
 validateSecurityEnv();
@@ -86,6 +87,7 @@ app.use("/api/wallet", walletRoutes);
 app.use("/api/agent", addMoneyAgentRoutes);
 app.use("/api/withdraw-agent", withdrawAgentRoutes);
 app.use("/api/aviator", aviatorRoutes);
+app.use("/api/timed-games", timedGames);
 app.use("/api/instant", instantRoutes);
 
 app.get("/", (_req, res) => {
@@ -113,6 +115,7 @@ app.use(errorHandlerMiddleware);
 const startServer = async (): Promise<void> => {
   await bootstrapApplication();
   startGameTimer();
+  startTimedGames();
   startAddMoneyExpiryJob();
   await initializeAviator();
 

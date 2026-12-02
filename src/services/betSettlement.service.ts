@@ -15,7 +15,7 @@ const COLOR_MULTIPLIERS: Record<GameColor, number> = {
 
 export const calculateWinAmount = (
   bet: Pick<Bet, "type" | "color" | "number" | "amount">,
-  outcome: Outcome
+  outcome: Pick<Outcome, "color" | "number">
 ): number => {
   const { number, color } = outcome;
 

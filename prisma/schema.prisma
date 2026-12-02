@@ -159,6 +159,7 @@ model Bet {
   id        String   @id @default(cuid())
   userId    String
   type      BetType
+  game      String   @default("FAST_PARITY")
   color     String?
   number    Int?
   amount    Float
@@ -169,6 +170,23 @@ model Bet {
 
   user User @relation(fields: [userId], references: [id])
   referralCommissions ReferralCommission[]
+
+  @@index([userId, game, createdAt])
+  @@index([game, roundId, status])
+}
+
+model TimedColorRound {
+  id           String   @id
+  game         String
+  startsAt     DateTime
+  endsAt       DateTime
+  status       String   @default("OPEN")
+  resultNumber Int?
+  resultColor  String?
+  settledAt    DateTime?
+  createdAt    DateTime @default(now())
+
+  @@index([game, status, endsAt])
 }
 
 model ReferralCommission {

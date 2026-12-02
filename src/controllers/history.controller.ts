@@ -53,6 +53,7 @@ export const getUserBetHistory = async (req: AuthRequest, res: Response) => {
     const createdAtRange = buildDateRange(from, to);
 
     const where: Prisma.BetWhereInput = {
+      game: "FAST_PARITY",
       userId,
       ...(type ? { type } : {}),
       ...(status ? { status } : {}),

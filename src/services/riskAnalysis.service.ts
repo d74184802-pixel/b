@@ -156,7 +156,7 @@ export const applySystemWalletSettlement = async (
 
     await tx.systemWallet.update({
       where: { id: wallet.id },
-      data: { balance: remainingBalance },
+      data: { balance: { increment: houseDelta } },
     });
 
     return remainingBalance;

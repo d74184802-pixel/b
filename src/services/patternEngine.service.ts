@@ -251,17 +251,22 @@ export const fetchRecentResultColors = async (
 };
 
 export const generateRoundResult = async (): Promise<GeneratedRoundResult> => {
-  const state = await loadPatternState();
-  const patternColor = readPatternColorAt(state.family, state.index);
-  const history = await fetchRecentResultColors();
-  const trendColor = applyTrendConstraints(patternColor, history);
-  const bets = await fetchCurrentRoundBets();
-  const systemBalance = await getSystemWalletBalance();
-  const minimumReserve = await getAppSettingNumber(
-    APP_SETTING_KEYS.minimumSystemReserve,
-    DEFAULT_MINIMUM_SYSTEM_RESERVE
-  );
+  const [state, history, bets, balance, reserve] = await Promise.all([
+    loadPatternState(), fetchRecentResultColors(), fetchCurrentRoundBets(), getSystemWalletBalance(),
+    getAppSettingNumber(APP_SETTING_KEYS.minimumSystemReserve, DEFAULT_MINIMUM_SYSTEM_RESERVE),
+  ]);
+  return choosePatternResult(state, history, bets, balance, reserve);
+};
 
+export function choosePatternResult(
+  state: Pick<PatternState, "family" | "index">,
+  history: GameColor[],
+  bets: Awaited<ReturnType<typeof fetchCurrentRoundBets>>,
+  systemBalance: number,
+  minimumReserve: number
+): GeneratedRoundResult {
+  const patternColor = readPatternColorAt(state.family, state.index);
+  const trendColor = applyTrendConstraints(patternColor, history);
   const patternAnalysis = analyzeColorOutcome(
     systemBalance,
     minimumReserve,
