@@ -7,19 +7,19 @@ import {
 
 const REFERRAL_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const MIN_PLAY_AMOUNT_FOR_WITHDRAWAL = 100;
-export const REFERRAL_SIGNUP_BONUS = 100;
-export const REFERRAL_REFERRER_BONUS = 100;
+export const REFERRAL_SIGNUP_BONUS = 20;
+export const REFERRAL_REFERRER_BONUS = 200;
 
 export const REFERRAL_SIGNUP_PLAN = {
   signupBonus: REFERRAL_SIGNUP_BONUS,
   description:
-    "New users who sign up with a valid referral code receive ₹100 in their wallet.",
+    `New users who sign up with a valid referral code receive ₹${REFERRAL_SIGNUP_BONUS} in their wallet.`,
 } as const;
 
 export const REFERRAL_REFERRER_PLAN = {
   referrerBonus: REFERRAL_REFERRER_BONUS,
   description:
-    "Referrers receive ₹100 for every new user who signs up with their referral code.",
+    `Referrers receive ₹${REFERRAL_REFERRER_BONUS} for every new user who signs up with their referral code.`,
 } as const;
 
 export const getSignupBalanceForReferral = (
