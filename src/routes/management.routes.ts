@@ -6,6 +6,8 @@ import type { AuthRequest } from "../middleware/auth.middleware";
 import { getSystemWalletId, SYSTEM_WALLET_GAMES } from "../services/systemWallet.service";
 
 const router = Router();
+const treasury = "system-treasury";
+const roles = { Users: "USER", Agents: "Agent", "Withdrawal Agents": "WITHDRAW_AGENT", Admin: "ADMIN" } as const;
 const diary = Prisma.sql`
 SELECT id, "createdAt" AS at, "userId" AS owner, (SELECT COALESCE(a."userId",a.id) FROM "Agent" a WHERE a.id = "agentId") AS peer, 'Recharge' AS kind, amount, status::text FROM "AddMoneyRequest"
 UNION ALL SELECT id,"createdAt","userId","withdrawalAgentId",'Withdrawal',amount,status FROM "WithdrawalRequest"
@@ -14,7 +16,7 @@ UNION ALL SELECT id,"createdAt","referrerId","referredUserId",'Commission',commi
 UNION ALL SELECT id,"createdAt","userId",NULL,game,amount,status FROM "Bet"
 UNION ALL SELECT id,"createdAt","userId",NULL,game::text,amount,status FROM "InstantBet"
 UNION ALL SELECT id,"placedAt","userId",NULL,'AVIATOR',amount,status FROM "AviatorBet"
-UNION ALL SELECT id,"createdAt","userId",resource,action,CASE WHEN action IN ('Generate','Wallet transfer') THEN (metadata::jsonb->>'amount')::float END,'Completed' FROM "AuditLog" WHERE action NOT LIKE '%VIEW'
+UNION ALL SELECT id,"createdAt","userId",resource,action,CASE WHEN action IN ('Generate','Wallet transfer','Add Balance','Remove Balance') THEN (metadata::jsonb->>'amount')::float END,'Completed' FROM "AuditLog" WHERE action NOT LIKE '%VIEW'
 `;
 router.get("/diary", async (req,res) => {
   const q=z.object({page:z.coerce.number().int().min(1).max(1000000).default(1), owner:z.string().optional(),kind:z.string().optional()}).parse(req.query);
@@ -22,7 +24,7 @@ router.get("/diary", async (req,res) => {
 });
 router.get("/wallet-history",async(req,res)=>{
   const q=z.object({page:z.coerce.number().int().positive().default(1)}).parse(req.query);
-  res.json(await prisma.systemWalletEntry.findMany({orderBy:{id:"desc"},skip:(q.page-1)*30,take:30}));
+  res.json(await prisma.systemWalletEntry.findMany({where:{walletId:treasury},orderBy:{id:"desc"},skip:(q.page-1)*30,take:30}));
 });
 router.get("/overview", async (_req,res) => {
   const [wallets,users,agents,recharge,withdrawal,commission,days] = await Promise.all([
@@ -34,7 +36,7 @@ router.get("/overview", async (_req,res) => {
     prisma.$queryRaw`SELECT to_char(("updatedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS day, SUM(amount) AS amount FROM "AddMoneyRequest" WHERE status='CONFIRMED' GROUP BY 1 ORDER BY 1 DESC`,
   ]);
   const withdrawalsByDay = await prisma.$queryRaw<{day:string;amount:number}[]>`SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS day, SUM(amount) AS amount FROM "WithdrawalRequest" WHERE "paymentConfirmed" GROUP BY 1 ORDER BY 1 DESC`;
-  res.json({withdrawalsByDay,wallets,balance:wallets.reduce((sum,w)=>sum+w.balance,0),users,agents,recharge:recharge._sum.amount??0,withdrawal:withdrawal._sum.amount??0,commission:commission._sum.commission??0,days});
+  res.json({withdrawalsByDay,wallets,balance:(await prisma.systemWallet.findUnique({where:{id:treasury}}))?.balance??0,users,agents,recharge:recharge._sum.amount??0,withdrawal:withdrawal._sum.amount??0,commission:commission._sum.commission??0,days});
 });
 router.get("/games",async (_req,res)=>{
   const [colors,instant,aviator,wallets]=await Promise.all([
@@ -54,8 +56,12 @@ router.get("/games",async (_req,res)=>{
   })]);
 });
 router.get("/accounts",async(req,res)=>{
-  const q=z.object({search:z.string().max(100).default(""),type:z.enum(["Users","Agents"]),status:z.enum(["ACTIVE","FROZEN","BLOCKED"]).optional(),page:z.coerce.number().int().positive().default(1)}).parse(req.query);
-  res.json(await prisma.user.findMany({where:{role:q.type==="Users"?"USER":{in:["Agent","WITHDRAW_AGENT"]},accountStatus:q.status,OR:[{name:{contains:q.search,mode:"insensitive"}},{phone:{contains:q.search}}]},select:{id:true,name:true,phone:true,balance:true,accountStatus:true,publicId:true},orderBy:{id:"asc"},take:30,skip:(q.page-1)*30}));
+  const q=z.object({search:z.string().max(100).default(""),type:z.enum(["All Users","Users","Agents","Withdrawal Agents","Admin"]),status:z.enum(["ACTIVE","FROZEN","BLOCKED"]).optional(),page:z.coerce.number().int().positive().default(1)}).parse(req.query);
+  const rows=await prisma.user.findMany({where:{role:q.type==="All Users"?undefined:roles[q.type],accountStatus:q.status,OR:[{name:{contains:q.search,mode:"insensitive"}},{phone:{contains:q.search}}]},select:{id:true,role:true,name:true,phone:true,balance:true,accountStatus:true,publicId:true},orderBy:{id:"asc"},take:30,skip:(q.page-1)*30});
+  const ids=rows.filter(row=>row.role==="Agent").map(row=>row.id);
+  const profiles=ids.length?await prisma.agent.findMany({where:{OR:[{userId:{in:ids}},{id:{in:ids}}]},select:{id:true,userId:true,currentBalance:true}}):[];
+  const balances=new Map(profiles.map(p=>[p.userId??p.id,p.currentBalance]));
+  res.json(rows.map(row=>({...row,balance:balances.get(row.id)??row.balance})));
 });
 router.get("/accounts/:id",async(req,res)=>{
   const id=String(req.params.id);
@@ -71,27 +77,53 @@ router.put("/accounts/:id",async(req:AuthRequest,res)=>{
   });
   res.sendStatus(204);
 });
-router.post("/funds",async(req:AuthRequest,res)=>{
-  const parsed=z.object({requestId:z.uuid(),game:z.enum(SYSTEM_WALLET_GAMES),amount:z.number().positive().multipleOf(0.01).max(10000000),recipient:z.string().min(1).optional()}).safeParse(req.body);
-  if(!parsed.success)return res.status(400).json({message:"Invalid wallet operation"});
-  const {game,amount,recipient,requestId}=parsed.data;
-  const wallet=getSystemWalletId(game);
+const amountSchema = z.number().positive().multipleOf(0.01).max(10000000);
+const mutation = z.object({requestId:z.uuid(), amount:amountSchema}).strict();
+
+async function moveFunds(actor:string, requestId:string, amount:number, action:"Generate"|"Add Balance"|"Remove Balance", recipient?:string) {
+  const resource = recipient ?? treasury;
+  const metadata = JSON.stringify({wallet:treasury,amount});
   try {
-  await prisma.$transaction(async tx=>{
-    await tx.auditLog.create({data:{id:requestId,userId:req.user!.userId,action:recipient?"Wallet transfer":"Generate",resource:recipient??wallet,metadata:JSON.stringify({wallet,amount})}});
-    if(!recipient){await tx.systemWallet.update({where:{id:wallet},data:{balance:{increment:amount}}});return;}
-    await tx.systemWallet.update({where:{id:wallet,balance:{gte:amount}},data:{balance:{decrement:amount}}});
-    await tx.user.update({where:{id:recipient,role:{not:"ADMIN"},accountStatus:"ACTIVE"},data:{balance:{increment:amount}}});
-  });
+    await prisma.$transaction(async tx => {
+      await tx.auditLog.create({data:{id:requestId,userId:actor,resource,action,metadata}});
+      await tx.systemWallet.upsert({where:{id:treasury},create:{id:treasury,balance:0},update:{}});
+      const adding = action === "Add Balance";
+      await tx.systemWallet.update({where:{id:treasury,...(adding?{balance:{gte:amount}}:{})},data:{balance:{increment:adding?-amount:amount}}});
+      if (!recipient) return;
+      const user = await tx.user.findUniqueOrThrow({where:{id:recipient,role:{not:"ADMIN"},accountStatus:"ACTIVE"}});
+      const delta = adding ? amount : -amount;
+      if(user.role==="Agent"){
+        const agent=await tx.agent.findFirstOrThrow({where:{OR:[{userId:recipient},{id:recipient}]}});
+        await tx.agent.update({where:{id:agent.id,...(adding?{}:{currentBalance:{gte:amount}})},data:{currentBalance:{increment:delta}}});
+      } else {
+        await tx.user.update({where:{id:recipient,accountStatus:"ACTIVE",...(adding?{}:{balance:{gte:amount}})},data:{balance:{increment:delta}}});
+      }
+    });
   } catch(error) {
-    if(error instanceof Prisma.PrismaClientKnownRequestError && error.code==="P2002") {
-      const prior=await prisma.auditLog.findUnique({where:{id:requestId}});
-      if(prior?.userId===req.user!.userId && prior.resource===(recipient??wallet) && prior.metadata===JSON.stringify({wallet,amount}) && prior.action===(recipient?"Wallet transfer":"Generate")) return res.sendStatus(204);
-      return res.status(409).json({message:"Operation identifier already used"});
+    if(error instanceof Prisma.PrismaClientKnownRequestError){
+      if(error.code==="P2025") return "Insufficient balance or unavailable account";
+      if(error.code==="P2002"){
+        const prior=await prisma.auditLog.findUnique({where:{id:requestId}});
+        if(prior?.userId===actor && prior.resource===resource && prior.action===action && prior.metadata===metadata)return;
+        return "Request already used";
+      }
     }
-    if(error instanceof Prisma.PrismaClientKnownRequestError && error.code==="P2025") return res.status(409).json({message:"Check the wallet balance and recipient account status"});
     throw error;
   }
+}
+router.post("/funds",async(req:AuthRequest,res)=>{
+  const parsed=mutation.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({message:"Invalid generation request"});
+  const err=await moveFunds(req.user!.userId,parsed.data.requestId,parsed.data.amount,"Generate");
+  if(err)return res.status(409).json({message:err});
+  res.sendStatus(204);
+});
+router.post("/accounts/:id/balance",async(req:AuthRequest,res)=>{
+  const parsed=mutation.extend({action:z.enum(["Add Balance","Remove Balance"])}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({message:"Invalid balance adjustment"});
+  const {requestId,amount,action}=parsed.data;
+  const err=await moveFunds(req.user!.userId,requestId,amount,action,String(req.params.id));
+  if(err)return res.status(409).json({message:err});
   res.sendStatus(204);
 });
 export default router;
