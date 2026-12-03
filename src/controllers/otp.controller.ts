@@ -12,7 +12,6 @@ import {
   generateUniqueReferralCode,
   getSignupBalanceForReferral,
   REFERRAL_SIGNUP_BONUS,
-  REFERRAL_REFERRER_BONUS,
   resolveReferrer,
 } from "../services/referral.service";
 import {
@@ -192,16 +191,10 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
           referralCode: userReferralCode,
           referralCodeActive: true,
           referredById,
+          referralRewardPending: Boolean(referredById),
           isPhoneVerified: true,
         },
       });
-
-      if (referredById) {
-        await tx.user.update({
-          where: { id: referredById },
-          data: { balance: { increment: REFERRAL_REFERRER_BONUS } },
-        });
-      }
 
       return created;
     });

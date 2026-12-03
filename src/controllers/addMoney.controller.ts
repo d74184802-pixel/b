@@ -12,7 +12,7 @@ import {
   resolveAgentForUserId,
 } from "../services/agent.service";
 import { isAgentUserOnline } from "../services/agentPresence.service";
-import { generateUniqueReferralCode } from "../services/referral.service";
+import { generateUniqueReferralCode, payFirstDepositReferral } from "../services/referral.service";
 import {
   emitAgentAddMoneyRequest,
   emitWalletPaymentEvent,
@@ -354,8 +354,10 @@ export const approveAddMoneyRequest = async (
         const user = await tx.user.update({
           where: { id: request.userId },
           data: { balance: { increment: request.amount } },
-          select: { id: true, balance: true },
+          select: { id: true, balance: true, referredById: true },
         });
+
+        await payFirstDepositReferral(tx, user.id, user.referredById, request.id);
 
         await tx.auditLog.create({
           data: {

@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import {
   getReferralEarningsSummary,
@@ -19,7 +19,7 @@ export const REFERRAL_SIGNUP_PLAN = {
 export const REFERRAL_REFERRER_PLAN = {
   referrerBonus: REFERRAL_REFERRER_BONUS,
   description:
-    `Referrers receive ₹${REFERRAL_REFERRER_BONUS} for every new user who signs up with their referral code.`,
+    `Referrers receive ₹${REFERRAL_REFERRER_BONUS} when a user who registered with their referral code completes their first confirmed deposit.`,
 } as const;
 
 export const getSignupBalanceForReferral = (
@@ -146,3 +146,29 @@ export const getReferralStatus = async (userId: string) => {
     earnings,
   };
 };
+
+export async function payFirstDepositReferral(
+  tx: Prisma.TransactionClient,
+  inviteeId: string,
+  referrerId: string | null,
+  depositId: string
+) {
+  if (!referrerId) return;
+  const claim = await tx.user.updateMany({
+    where: { id: inviteeId, referredById: referrerId, referralRewardPending: true },
+    data: { referralRewardPending: false },
+  });
+  if (!claim.count) return;
+  await tx.user.update({
+    where: { id: referrerId },
+    data: { balance: { increment: REFERRAL_REFERRER_BONUS } },
+  });
+  await tx.auditLog.create({
+    data: {
+      userId: referrerId,
+      action: "FIRST_DEPOSIT_REFERRAL_REWARD",
+      resource: depositId,
+      metadata: JSON.stringify({ inviteeId, amount: REFERRAL_REFERRER_BONUS }),
+    },
+  });
+}

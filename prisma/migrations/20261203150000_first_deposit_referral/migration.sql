@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "referralRewardPending" BOOLEAN NOT NULL DEFAULT false;

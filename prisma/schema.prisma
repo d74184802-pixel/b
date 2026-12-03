@@ -47,6 +47,7 @@ enum OtpType {
 }
 
 model User {
+  referralRewardPending Boolean @default(false)
   accountStatus String @default("ACTIVE")
   id                  String   @id @default(cuid())
   publicId            Int      @unique @default(autoincrement())
