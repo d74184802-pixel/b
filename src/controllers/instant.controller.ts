@@ -105,3 +105,44 @@ export const postInstantPlay = async (req: AuthRequest, res: Response) => {
     return res.status(500).json({ message: "Server Error" });
   }
 };
+
+export const getEveryoneOrders = async (req: AuthRequest, res: Response) => {
+  const userId = req.user?.userId;
+  if (!userId) return res.sendStatus(401);
+  const key = String(req.params.game);
+  res.set("Cache-Control", "private, no-store");
+  const player = (bet: {userId: string; user: {phone: string}}) => ({
+    user: "***" + bet.user.phone.slice(-3), isMe: bet.userId === userId,
+  });
+  try {
+    const common = { id: true, amount: true, userId: true, user: { select: { phone: true } } } as const;
+    if (key === "aviator") {
+      const roundId = req.query.roundId;
+      if (typeof roundId !== "string" || !roundId) return res.sendStatus(400);
+      const bets = await prisma.aviatorBet.findMany({
+        where: { roundId }, orderBy: [{ placedAt: "desc" }, { id: "desc" }], take: 50,
+        select: { ...common, slot: true, cashOutMultiplier: true },
+      });
+      return res.json({ bets: bets.map(b => ({
+        id: b.id, amount: b.amount, slot: b.slot, multiplier: b.cashOutMultiplier, ...player(b),
+      })) });
+    }
+    if (!Object.prototype.hasOwnProperty.call(GAME_MAP, key)) return res.sendStatus(404);
+    const bets = await prisma.instantBet.findMany({
+      where: { game: GAME_MAP[key] }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,
+      select: { ...common, choice: true, outcome: true },
+    });
+    return res.json({ bets: bets.map(b => {
+      const outcome = b.outcome as Record<string, unknown> | null;
+      const choice = b.choice as Record<string, unknown> | null;
+      const pick = (obj: Record<string, unknown> | null, keys: string[]) =>
+        Object.fromEntries(keys.filter(k => typeof obj?.[k] === "number" || typeof obj?.[k] === "string").map(k => [k, obj?.[k]]));
+      return { id: b.id, amount: b.amount, ...player(b),
+        choice: pick(choice, ["mode", "value", "targetMultiplier", "bet", "number", "side", "horse"]),
+        outcome: pick(outcome, ["multiplier", "segment", "slot"]),
+      };
+    }) });
+  } catch {
+    return res.status(500).json({ message: "Could not load orders" });
+  }
+};
