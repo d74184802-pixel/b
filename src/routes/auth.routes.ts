@@ -1,4 +1,6 @@
 import express from "express";
+import type { AuthRequest } from "../middleware/auth.middleware";
+import { prisma } from "../config/prisma";
 import { Response, NextFunction } from "express";
 import {
   getMe,
@@ -57,6 +59,28 @@ router.post(
 );
 router.post("/logout", authMiddleware, logout);
 router.get("/me", authMiddleware, getMe);
+router.get("/referral/history", authMiddleware, async (req: AuthRequest, res) => {
+  const before = req.query.before === undefined ? undefined : Number(req.query.before);
+  if (before !== undefined && (!Number.isSafeInteger(before) || before < 1 || before > 2147483647)) {
+    return res.status(400).json({ message: "Invalid referral history cursor" });
+  }
+
+  const where = { referredById: req.user!.userId };
+  const dayMs = 86400000;
+  const istOffset = 330 * 60000;
+  const start = Math.floor((Date.now() + istOffset) / dayMs) * dayMs - istOffset;
+  const [total, today, rows] = await prisma.$transaction([
+    prisma.user.count({ where }),
+    prisma.user.count({ where: { ...where, createdAt: { gte: new Date(start), lt: new Date(start + dayMs) } } }),
+    prisma.user.findMany({
+      where: { ...where, publicId: { lt: before } },
+      select: { publicId: true, name: true, createdAt: true },
+      orderBy: { publicId: "desc" }, take: 21,
+    }),
+  ], { isolationLevel: "RepeatableRead" });
+  const entries = rows.slice(0, 20);
+  res.set("Cache-Control", "private, no-store").json({ total, today, entries, next: rows.length > 20 ? entries[19].publicId : null });
+});
 router.get("/referral", authMiddleware, getReferralInfo);
 
 export default router;
