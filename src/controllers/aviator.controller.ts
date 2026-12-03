@@ -1,3 +1,4 @@
+import { emitAviatorOrder } from "../socket/aviatorSocket";
 import { Response } from "express";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import {
@@ -50,6 +51,12 @@ export const postAviatorBet = async (req: AuthRequest, res: Response) => {
       userId,
       ...parsed.data,
     });
+
+    try {
+      emitAviatorOrder(result.bet, result.maskedPlayer);
+    } catch (error) {
+      console.error("Could not broadcast confirmed Aviator order", error);
+    }
 
     res.json({
       bet: result.bet,

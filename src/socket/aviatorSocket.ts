@@ -11,6 +11,12 @@ export const emitAviatorRound = (round: PublicAviatorRound): void => {
   getIO().to(AVIATOR_SOCKET_ROOM).emit("aviator:round", round);
 };
 
+export function emitAviatorOrder(bet: PublicAviatorBet, user: string): void {
+  getIO().to(AVIATOR_SOCKET_ROOM).emit("aviator:order", {
+    id: bet.id, roundId: bet.roundId, slot: bet.slot, amount: bet.amount, user,
+  });
+}
+
 export const emitAviatorTick = (payload: {
   roundId: string;
   multiplier: number;

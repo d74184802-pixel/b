@@ -84,7 +84,7 @@ export const placeAviatorBet = async (input: {
   slot: AviatorBetSlot;
   amount: number;
   autoCashOut?: number;
-}): Promise<{ bet: PublicAviatorBet; updatedBalance: number }> => {
+}): Promise<{ bet: PublicAviatorBet; updatedBalance: number; maskedPlayer: string }> => {
   if (input.amount < AVIATOR_MIN_BET || input.amount > AVIATOR_MAX_BET) {
     throw new AviatorBetError(
       `Bet amount must be between ${AVIATOR_MIN_BET} and ${AVIATOR_MAX_BET}`
@@ -141,6 +141,7 @@ export const placeAviatorBet = async (input: {
       const user = await debitUserBalance(tx, input.userId, input.amount);
 
       const bet = await tx.aviatorBet.create({
+        include: { user: { select: { phone: true } } },
         data: {
           userId: input.userId,
           roundId: input.roundId,
@@ -153,6 +154,7 @@ export const placeAviatorBet = async (input: {
 
       return {
         bet: toPublicBet(toBetRecord(bet)),
+        maskedPlayer: "***" + bet.user.phone.slice(-3),
         updatedBalance: user.balance,
       };
     });
