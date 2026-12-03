@@ -1,3 +1,4 @@
+import management from "./management.routes";
 import timedResults from "./adminTimedResults.routes";
 import express from "express";
 
@@ -41,6 +42,7 @@ const router = express.Router();
 router.use(adminMiddleware, adminAuditMiddleware);
 
 router.use("/timed-results", timedResults);
+router.use("/management", management);
 router.use(adminBetHistoryRouter);
 
 router.get("/transfer-rules", getAdminTransferRules);

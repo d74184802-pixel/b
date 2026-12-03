@@ -24,6 +24,8 @@ export async function issueUserAccessToken(input: {
   role: Role;
   adminVerified?: boolean;
 }): Promise<string> {
+  const account = await prisma.user.findUniqueOrThrow({ where: { id: input.userId }, select: { accountStatus: true } });
+  if (account.accountStatus !== "ACTIVE") throw new Error("Account restricted");
   const tokenVersion = await bumpTokenVersion(input.userId);
 
   return signAccessToken({
@@ -78,10 +80,10 @@ export async function validateActiveSession(
 
   const row = await prisma.user.findUnique({
     where: { id: decoded.userId },
-    select: { id: true, role: true, tokenVersion: true },
+    select: { id: true, role: true, tokenVersion: true, accountStatus: true },
   });
 
-  if (!row || row.role !== decoded.role) {
+  if (!row || row.role !== decoded.role || row.accountStatus !== "ACTIVE") {
     return { ok: false, reason: "invalid_token" };
   }
 

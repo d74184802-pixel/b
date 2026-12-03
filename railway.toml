@@ -4,7 +4,7 @@ buildCommand = "npm run build"
 
 [deploy]
 startCommand = "npm start"
-releaseCommand = "npx prisma migrate deploy"
+preDeployCommand = ["npx prisma migrate deploy"]
 restartPolicyType = "on_failure"
 healthcheckPath = "/health"
 healthcheckTimeout = 120

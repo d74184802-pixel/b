@@ -3,6 +3,9 @@ import type { AuthRequest } from "./auth.middleware";
 import { logAudit } from "../services/audit.service";
 
 const ADMIN_ACTION_MAP: Record<string, string> = {
+  "PUT /timed-results": "ADMIN_TIMED_RESULT_EDIT",
+  "PUT /aviator/forced-crash": "ADMIN_AVIATOR_EDIT",
+  "DELETE /aviator/forced-crash": "ADMIN_AVIATOR_CLEAR",
   "PUT /transfer-rules": "ADMIN_TRANSFER_RULES_UPDATE",
   "GET /upcoming-results": "ADMIN_UPCOMING_RESULTS_VIEW",
   "PUT /edit-result": "ADMIN_RESULT_QUEUE_EDIT",

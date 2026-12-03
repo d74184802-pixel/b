@@ -47,6 +47,7 @@ enum OtpType {
 }
 
 model User {
+  accountStatus String @default("ACTIVE")
   id                  String   @id @default(cuid())
   publicId            Int      @unique @default(autoincrement())
   name                String
@@ -326,4 +327,14 @@ model OtpRateLimit {
   updatedAt       DateTime  @updatedAt
 
   @@unique([identifier, identifierType])
+}
+
+model SystemWalletEntry {
+  id           Int      @id @default(autoincrement())
+  walletId     String
+  amount       Float
+  balanceAfter Float
+  kind         String
+  createdAt    DateTime @default(now())
+  @@index([walletId, createdAt])
 }
