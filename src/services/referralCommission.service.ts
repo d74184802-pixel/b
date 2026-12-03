@@ -91,7 +91,7 @@ export function splitReferralFee(fee: number, uplineCount: number) {
 /** Distribute 10% platform fee to up to 3 uplines; remainder to color game wallet. */
 export async function distributeReferralCommission(
   tx: Prisma.TransactionClient,
-  bet: { id: string; userId: string; amount: number }
+  bet: { id: string; userId: string; amount: number }, wallet: SystemWalletGame = COLOR_GAME_WALLET
 ): Promise<void> {
   const { id: betId, userId, amount: betAmount } = bet;
 
@@ -131,7 +131,7 @@ export async function distributeReferralCommission(
     }
   }
 
-  await creditSystemWallet(tx, systemShare, COLOR_GAME_WALLET);
+  await creditSystemWallet(tx, systemShare, wallet);
 }
 
 export const REFERRAL_COMMISSION_PLAN = {

@@ -82,8 +82,9 @@ async function settle(id: string) {
     const claimed = await tx.timedColorRound.updateMany({ where: { id, status: "OPEN", endsAt: { lte: new Date() } }, data: { status: "SETTLED" } });
     if (!claimed.count) return;
     const round = await tx.timedColorRound.findUniqueOrThrow({ where: { id } });
+    const walletGame = round.game === "PARITY" ? "parity" : "sapre";
     const history = await tx.timedColorRound.findMany({ where: { game: round.game, status: "SETTLED", resultColor: { not: null }, endsAt: { lt: round.endsAt } }, orderBy: { endsAt: "desc" }, take: 20 });
-    const wallet = await tx.systemWallet.findUniqueOrThrow({ where: { id: getSystemWalletId("color") } });
+    const wallet = await tx.systemWallet.findUniqueOrThrow({ where: { id: getSystemWalletId(walletGame) } });
     const bets = await tx.bet.findMany({ where: { roundId: id, status: "PENDING" }, orderBy: { userId: "asc" } });
     const period = Number(id.split("-")[1]);
     const outcome = round.resultNumber !== null ? outcomeFromNumber(round.resultNumber) : choosePatternResult({ family: pattern.family, index: period % getPatternString(pattern.family).length }, history.reverse().map(r => normalizeColor(r.resultColor!)), bets, wallet.balance, reserve);
@@ -92,10 +93,10 @@ async function settle(id: string) {
       const { netPayout } = applyWinFee(calculateWinAmount(bet, outcome));
       await tx.bet.update({ where: { id: bet.id }, data: { status: netPayout ? "WIN" : "LOSS", winAmount: netPayout } });
       if (netPayout) await tx.user.update({ where: { id: bet.userId }, data: { balance: { increment: netPayout } } });
-      await distributeReferralCommission(tx, bet);
+      await distributeReferralCommission(tx, bet, walletGame);
       delta += bet.amount - netPayout - calculatePlatformFee(bet.amount);
     }
-    if (delta) await tx.systemWallet.update({ where: { id: getSystemWalletId("color") }, data: { balance: { increment: Math.round(delta * 100) / 100 } } });
+    if (delta) await tx.systemWallet.update({ where: { id: getSystemWalletId(walletGame) }, data: { balance: { increment: Math.round(delta * 100) / 100 } } });
     await tx.timedColorRound.update({ where: { id }, data: { settledAt: new Date(), resultNumber: outcome.number, resultColor: outcome.color } });
   }, { timeout: 120_000 });
 }

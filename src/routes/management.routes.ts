@@ -3,7 +3,7 @@ import { InstantGameType, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
-import { getSystemWalletId, SYSTEM_WALLET_GAMES } from "../services/systemWallet.service";
+import { instantGameToWallet, getSystemWalletId, SYSTEM_WALLET_GAMES } from "../services/systemWallet.service";
 
 const router = Router();
 const treasury = "system-treasury";
@@ -38,6 +38,29 @@ router.get("/overview", async (_req,res) => {
   const withdrawalsByDay = await prisma.$queryRaw<{day:string;amount:number}[]>`SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS day, SUM(amount) AS amount FROM "WithdrawalRequest" WHERE "paymentConfirmed" GROUP BY 1 ORDER BY 1 DESC`;
   res.json({withdrawalsByDay,wallets,balance:(await prisma.systemWallet.findUnique({where:{id:treasury}}))?.balance??0,users,agents,recharge:recharge._sum.amount??0,withdrawal:withdrawal._sum.amount??0,commission:commission._sum.commission??0,days});
 });
+function walletForGame(game:string) {
+  if (game==="FAST_PARITY") return "color";
+  if (game==="PARITY") return "parity";
+  if (game==="SAPRE") return "sapre";
+  if (game==="AVIATOR") return "aviator";
+  const instant=z.nativeEnum(InstantGameType).safeParse(game);
+  return instant.success ? instantGameToWallet(instant.data) : null;
+}
+router.put("/games/:game/balance",async(req:AuthRequest,res)=>{
+  const game=String(req.params.game);
+  const wallet=walletForGame(game);
+  const parsed=z.object({expected:z.number().finite(),balance:z.number().min(0).max(1000000000).multipleOf(0.01)}).strict().safeParse(req.body);
+  if(!wallet||!parsed.success)return res.status(400).json({message:"Invalid game or balance"});
+  const {expected,balance}=parsed.data;
+  const id=getSystemWalletId(wallet);
+  const updated=await prisma.$transaction(async tx=>{
+    const changed=await tx.systemWallet.updateMany({where:{id,balance:expected},data:{balance}});
+    if(changed.count)await tx.auditLog.create({data:{userId:req.user!.userId,action:"Game balance edit",resource:id,metadata:JSON.stringify({game,previous:expected,balance})}});
+    return changed.count;
+  });
+  if(!updated)return res.status(409).json({message:"Game balance changed. Refresh and review the new balance."});
+  res.sendStatus(204);
+});
 router.get("/games",async (_req,res)=>{
   const [colors,instant,aviator,wallets]=await Promise.all([
     prisma.bet.groupBy({by:["game","color","number"],_sum:{amount:true},_count:true}),
@@ -48,7 +71,7 @@ router.get("/games",async (_req,res)=>{
   const balance=(id:string)=>wallets.find(w=>w.id===id)?.balance??0;
   const timed=["FAST_PARITY","PARITY","SAPRE"].map(game=>{
     const rows=colors.filter(r=>r.game===game);
-    return {game,balance:balance(getSystemWalletId("color")),shared:true,amount:rows.reduce((s,r)=>s+(r._sum.amount??0),0),count:rows.reduce((s,r)=>s+r._count,0),breakdown:rows.map(r=>({label:r.color??String(r.number),amount:r._sum.amount}))};
+    return {game,balance:balance(getSystemWalletId(walletForGame(game)!)),shared:false,amount:rows.reduce((s,r)=>s+(r._sum.amount??0),0),count:rows.reduce((s,r)=>s+r._count,0),breakdown:rows.map(r=>({label:r.color??String(r.number),amount:r._sum.amount}))};
   });
   res.json([...timed,{game:"AVIATOR",balance:balance(getSystemWalletId("aviator")),count:aviator._count,amount:aviator._sum.amount??0},...Object.values(InstantGameType).map(game=>{
     const r=instant.find(row=>row.game===game);

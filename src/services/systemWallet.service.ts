@@ -7,6 +7,8 @@ export const DEFAULT_SYSTEM_WALLET_BALANCE = 5000;
 
 export const SYSTEM_WALLET_GAMES = [
   "color",
+  "parity",
+  "sapre",
   "aviator",
   "instant_bomb",
   "instant_dice",
@@ -23,6 +25,8 @@ export type SystemWalletGame = (typeof SYSTEM_WALLET_GAMES)[number];
 
 const WALLET_IDS: Record<SystemWalletGame, string> = {
   color: "house-wallet-color",
+  parity: "house-wallet-parity",
+  sapre: "house-wallet-sapre",
   aviator: "house-wallet-aviator",
   instant_bomb: "house-wallet-instant-bomb",
   instant_dice: "house-wallet-instant-dice",
@@ -37,6 +41,8 @@ const WALLET_IDS: Record<SystemWalletGame, string> = {
 
 export const SYSTEM_WALLET_LABELS: Record<SystemWalletGame, string> = {
   color: "Color game",
+  parity: "Parity",
+  sapre: "Sapre",
   aviator: "Aviator",
   instant_bomb: "Bomb",
   instant_dice: "Dice",
@@ -90,6 +96,7 @@ export const instantGameToWallet = (
 const initialBalanceForGame = async (
   game: SystemWalletGame
 ): Promise<number> => {
+  if (game === "parity" || game === "sapre") return 0;
   if (game !== "color") {
     return DEFAULT_SYSTEM_WALLET_BALANCE;
   }
