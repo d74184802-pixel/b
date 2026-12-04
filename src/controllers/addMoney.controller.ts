@@ -47,7 +47,7 @@ const createAgentSchema = z.object({
     .min(10, "Valid phone is required")
     .transform((value) => normalizePhone(value)),
   upiId: z.string().trim().min(1, "upiId is required"),
-  currentBalance: z.coerce.number().min(0).optional().default(0),
+  currentBalance: z.literal(0).optional().default(0),
   isActive: z.boolean().optional().default(true),
 });
 
