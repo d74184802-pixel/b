@@ -26,7 +26,7 @@ export async function allocateRecharge(userId:string, amount:number) {
         AND load.n<a."maxPending" AND load.reserved+${amount}<=LEAST(a."maxReserved",a."currentBalance")
       ORDER BY load.n, a."lastAssignedAt" NULLS FIRST, a.id LIMIT 1 FOR UPDATE OF a,u`;
     const agent=agents[0];
-    if (!agent) throw new RechargeError(409,"No payment agent has capacity for this amount right now");
+    if (!agent) throw new RechargeError(409,"No verified payment agent is currently available with enough capacity for this recharge");
     const setting=await tx.appSetting.findUnique({where:{key:"rechargeExpiryMinutes"}});
     const minutes=Number(setting?.value ?? 10);
     const request=await tx.addMoneyRequest.create({data:{requestId:randomUUID(),userId,agentId:agent.id,amount,
