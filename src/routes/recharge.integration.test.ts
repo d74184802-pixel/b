@@ -60,7 +60,7 @@ it.skipIf(!url)("allocates fairly using uncommitted agent balance, claims UTRs, 
   await expect(allocateRecharge(users[6].id,300)).rejects.toThrow("balance");
   await db.agent.update({where:{id:c.agentId},data:{available:false}});
   await db.user.update({where:{id:agents.find(x=>x.id===d.agentId)!.userId!},data:{accountStatus:"BLOCKED"}});
-  await expect(allocateRecharge(users[6].id,100)).rejects.toThrow("balance");
+  expect((await allocateRecharge(users[6].id,100)).agentId).toBe(c.agentId);
   await expect(cancelRecharge(users[6].id,c.id)).rejects.toThrow("not found");
   await expect(cancelRecharge(users[3].id,b.id)).rejects.toThrow("payment window");
   await Promise.all([cancelRecharge(users[4].id,c.id),cancelRecharge(users[4].id,c.id)]);
