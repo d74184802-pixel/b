@@ -35,7 +35,7 @@ router.get("/:id/proof",async(req:AuthRequest,res)=>{
   res.set("Cache-Control","private, no-store");
   const user=req.user!;
   const row=await prisma.addMoneyRequest.findFirst({where:{id:String(req.params.id),
-    ...(user.role==="ADMIN" && user.adminVerified?{}:{OR:[{userId:user.userId},...(user.role==="Agent"?[{agent:{userId:user.userId,isActive:true}}]:[])]})},
+    ...(user.role==="ADMIN" && user.adminVerified?{}:{OR:[{userId:user.userId},...(user.role==="Agent"?[{agent:{userId:user.userId}}]:[])]})},
     select:{screenshotUrl:true}});
   if(!row?.screenshotUrl?.startsWith(prefix))return res.sendStatus(404);
   cloud();

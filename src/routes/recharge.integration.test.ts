@@ -21,6 +21,20 @@ it.skipIf(!url)("allocates fairly using uncommitted agent balance, claims UTRs, 
     phone:"r"+i,password:"unused",referralCode:"r"+i,role:i<2?"Agent":"USER"}})));
   const agents=await Promise.all(users.slice(0,2).map(u=>db.agent.create({data:{userId:u.id,name:u.name,phone:u.phone,upiId:"fixture@upi",
     available:true,currentBalance:600}})));
+  const [primary, fallback] = agents;
+  await db.agent.update({where:{id:fallback.id},data:{isActive:false,currentBalance:1000}});
+  const preferred = await allocateRecharge(users[2].id,100);
+  expect(preferred.agentId).toBe(primary.id);
+  await db.agent.update({where:{id:primary.id},data:{isActive:false}});
+  const richest = await allocateRecharge(users[3].id,550);
+  expect(richest.agentId).toBe(fallback.id);
+  // The first agent has 500 free, the second now has only 450.
+  const next = await allocateRecharge(users[4].id,100);
+  expect(next.agentId).toBe(primary.id);
+  await Promise.all([[users[2],preferred],[users[3],richest],[users[4],next]].map(
+    ([user,request])=>cancelRecharge(user.id,request.id)
+  ));
+  await db.agent.updateMany({where:{id:{in:agents.map(a=>a.id)}},data:{isActive:true,currentBalance:600}});
   const start=Date.now();
   const [a,b]=await Promise.all([allocateRecharge(users[2].id,500),allocateRecharge(users[3].id,500)]);
   expect(a.agentId).not.toBe(b.agentId);

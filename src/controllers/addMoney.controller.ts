@@ -84,10 +84,6 @@ export const addMoneyAgentMiddleware = async (
     return res.status(403).json({ message: "Agent only" });
   }
 
-  if (!agent.isActive) {
-    return res.status(403).json({ message: "Agent is inactive" });
-  }
-
   req.addMoneyAgent = agent;
   next();
 };
@@ -222,7 +218,6 @@ export const approveAddMoneyRequest = async (
         await lockAddMoneyRequest(tx, request.id);
         await lockAgent(tx, agent.id);
 
-        if (!(await tx.agent.findUnique({where:{id:agent.id}, select:{isActive:true}}))?.isActive) throw new Error("Agent inactive");
         const claim = await tx.addMoneyRequest.updateMany({
           where: { id: request.id, agentId: agent.id, status: { in: ["PAYMENT_SUBMITTED","UNDER_VERIFICATION"] } },
           data: { status: "APPROVED", remarks: null },
@@ -359,7 +354,6 @@ export const rejectAddMoneyRequest = async (
 
         await lockAddMoneyRequest(tx, request.id);
 
-        if (!(await tx.agent.findUnique({where:{id:agent.id}, select:{isActive:true}}))?.isActive) throw new Error("Agent inactive");
         const claim = await tx.addMoneyRequest.updateMany({
           where: { id: request.id, agentId: agent.id, status: { in: ["PAYMENT_SUBMITTED","UNDER_VERIFICATION"] } },
           data: {

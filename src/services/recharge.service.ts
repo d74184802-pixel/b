@@ -21,11 +21,13 @@ export async function allocateRecharge(userId:string, amount:number) {
       CROSS JOIN LATERAL (SELECT count(*) n, COALESCE(sum(amount),0) reserved FROM "AddMoneyRequest" r
         WHERE r."agentId"=a.id AND (r.status IN ('PAYMENT_SUBMITTED','UNDER_VERIFICATION')
           OR (r.status='PENDING_PAYMENT' AND r."expiresAt">(clock_timestamp() AT TIME ZONE 'UTC')))) load
-      WHERE u.id<>${userId} AND u.role='Agent' AND u."accountStatus"='ACTIVE' AND a."isActive" AND a.available
+      WHERE u.id<>${userId} AND u.role='Agent' AND u."accountStatus"='ACTIVE' AND a.available
         AND a."upiId" ~* '^[a-z0-9._-][a-z0-9._-]{1,255}@[a-z]{2,64}$'
         AND a."upiId" <> ('agent-' || right(u.id,8) || '@upi')
         AND a."currentBalance"-load.reserved >= ${amount}
-      ORDER BY load.n, a."lastAssignedAt" NULLS FIRST, a.id LIMIT 1 FOR UPDATE OF a,u`;
+      ORDER BY a."isActive" DESC,
+        CASE WHEN NOT a."isActive" THEN a."currentBalance"-load.reserved END DESC,
+        load.n, a."lastAssignedAt" NULLS FIRST, a.id LIMIT 1 FOR UPDATE OF a,u`;
     const agent=agents[0];
     if (!agent) throw new RechargeError(409,"No payment agent is available with sufficient balance for this recharge");
     const setting=await tx.appSetting.findUnique({where:{key:"rechargeExpiryMinutes"}});
