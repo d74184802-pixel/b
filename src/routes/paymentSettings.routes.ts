@@ -82,8 +82,14 @@ router.put("/qr",express.raw({type:["image/png","image/jpeg"],limit:"2mb"}),asyn
   uri.searchParams.forEach((value,key)=>params.append(key.toLowerCase(),value.trim()));
   if(uri.protocol!=="upi:"||uri.hostname.toLowerCase()!=="pay"||!params.get("pa"))
     return res.status(400).json({message:"Upload the Receive Money QR from your UPI app"});
-  if(params.getAll("pa").length!==1 || params.get("pa")!.toLowerCase()!==agent.upiId.trim().toLowerCase())
-    return res.status(400).json({message:"The QR payee differs from your saved UPI ID. Check the ID in Payment settings"});
+  const payees = new Set(params.getAll("pa").map(value => value.toLowerCase()));
+  if (payees.size !== 1) return res.status(400).json({message:"This QR lists conflicting payees. Use a QR with one UPI ID."});
+  const [payee] = payees;
+  if (!upi.safeParse(payee).success) return res.status(400).json({message:"The payment address encoded in this QR is not a valid UPI ID."});
+  if (payee !== agent.upiId.trim().toLowerCase()) return res.status(400).json({
+    message: "The QR and saved UPI IDs differ.",
+    qrPayee: payee, savedUpi: agent.upiId,
+  });
   if(params.getAll("am").some(value=>Number(value)!==0))
     return res.status(400).json({message:"This QR specifies a payment amount. Upload a reusable Receive Money QR instead"});
   const uploader=cloud();
