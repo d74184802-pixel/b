@@ -1,0 +1,1 @@
+ALTER TYPE "AddMoneyStatus" ADD VALUE 'CANCELLED';

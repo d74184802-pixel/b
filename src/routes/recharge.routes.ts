@@ -2,7 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { AuthRequest } from "../middleware/auth.middleware";
-import { allocateRecharge, paymentFields, RechargeError, submitRecharge } from "../services/recharge.service";
+import { allocateRecharge, cancelRecharge, paymentFields, RechargeError, submitRecharge } from "../services/recharge.service";
 import { emitAgentAddMoneyRequest } from "../socket/socket";
 import { toAgentPendingRequest } from "../utils/agentPendingPayload";
 import { prisma } from "../config/prisma";
@@ -17,6 +17,15 @@ router.post("/",async(req:AuthRequest,res)=>{
 router.get("/current",async(req:AuthRequest,res)=>{
   const row=await prisma.addMoneyRequest.findFirst({where:{userId:req.user!.userId,status:"PENDING_PAYMENT",expiresAt:{gt:new Date()}},select:paymentFields});
   res.set("Cache-Control","no-store").json(row);
+});
+router.post("/:id/cancel", async (req: AuthRequest, res) => {
+  try {
+    await cancelRecharge(req.user!.userId, String(req.params.id));
+    res.sendStatus(204);
+  } catch (error) {
+    if (error instanceof RechargeError) return res.status(error.status).json({ message: error.message });
+    throw error;
+  }
 });
 router.post("/:id/utr",async(req:AuthRequest,res)=>{
   const parsed=z.object({utr:z.string().trim().regex(/^\d{12}$/)}).strict().safeParse(req.body);

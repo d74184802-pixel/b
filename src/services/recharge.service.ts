@@ -51,3 +51,19 @@ export async function submitRecharge(userId:string,id:string,utr:string) {
     return result;
   });
 }
+
+export async function cancelRecharge(userId: string, id: string) {
+  await prisma.$transaction(async tx => {
+    const cancelled = await tx.addMoneyRequest.updateMany({
+      where: { id, userId, status: "PENDING_PAYMENT", expiresAt: { gt: new Date() } },
+      data: { status: "CANCELLED" },
+    });
+    if (!cancelled.count) {
+      const request = await tx.addMoneyRequest.findFirst({ where: { id, userId }, select: { status: true } });
+      if (!request) throw new RechargeError(404, "Recharge not found");
+      if (request.status === "CANCELLED") return;
+      throw new RechargeError(409, "Only an unpaid recharge within its payment window can be cancelled");
+    }
+    await tx.auditLog.create({ data: { userId, resource: id, action: "Recharge cancelled" } });
+  });
+}

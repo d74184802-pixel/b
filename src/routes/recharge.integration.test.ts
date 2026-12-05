@@ -14,7 +14,7 @@ async function database(){
 }
 it.skipIf(!url)("allocates fairly using uncommitted agent balance, claims UTRs, rejects and expires exactly once",async()=>{
   const db=await database();
-  const {allocateRecharge,submitRecharge}=await import("../services/recharge.service");
+  const {allocateRecharge,submitRecharge,cancelRecharge}=await import("../services/recharge.service");
   const {expirePendingAddMoneyRequests}=await import("../services/addMoneyExpiry.service");
   const {rejectAddMoneyRequest}=await import("../controllers/addMoney.controller");
   const users=await Promise.all(Array.from({length:7},(_,i)=>db.user.create({data:{name:"r"+i,email:"r"+i+"@fixture.invalid",
@@ -47,6 +47,12 @@ it.skipIf(!url)("allocates fairly using uncommitted agent balance, claims UTRs, 
   await db.agent.update({where:{id:c.agentId},data:{available:false}});
   await db.user.update({where:{id:agents.find(x=>x.id===d.agentId)!.userId!},data:{accountStatus:"BLOCKED"}});
   await expect(allocateRecharge(users[6].id,100)).rejects.toThrow("balance");
+  await expect(cancelRecharge(users[6].id,c.id)).rejects.toThrow("not found");
+  await expect(cancelRecharge(users[3].id,b.id)).rejects.toThrow("payment window");
+  await Promise.all([cancelRecharge(users[4].id,c.id),cancelRecharge(users[4].id,c.id)]);
+  expect(await db.auditLog.count({where:{resource:c.id,action:"Recharge cancelled"}})).toBe(1);
+  await expect(submitRecharge(users[4].id,c.id,"123456789014")).rejects.toThrow("no longer");
+
 });
 it.skipIf(!url||process.env.LIVE_QR_TEST!=="1")("uploads, previews, replaces and deletes an agent payment QR in Cloudinary",async()=>{
   const db=await database();
