@@ -1,7 +1,6 @@
 import { payAgentCommission, InsufficientCommissionFunds } from "../services/agentCommission.service";
 import { Response, NextFunction } from "express";
 import { Prisma, Role } from "@prisma/client";
-import { randomBytes } from "crypto";
 import { z } from "zod";
 import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
@@ -9,37 +8,22 @@ import {
   deactivateOrphanedAgentProfiles,
   fetchAgentPendingRequests,
   getAgentSocketUserId,
-  listActiveAgentsForUsers,
+
   resolveAgentForUserId,
 } from "../services/agent.service";
 import { isAgentUserOnline } from "../services/agentPresence.service";
 import { generateUniqueReferralCode, payFirstDepositReferral } from "../services/referral.service";
 import {
-  emitAgentAddMoneyRequest,
   emitWalletPaymentEvent,
-  resolveAgentUserIdForEmit,
 } from "../socket/socket";
-import { toAgentPendingRequest } from "../utils/agentPendingPayload";
 import { buildOtpOnlyEmail, hashOtpOnlyPassword } from "../utils/otp/otpOnlyUser";
 import { InvalidPhoneError, normalizePhone } from "../utils/otp/normalizePhone";
-
-const MIN_ADD_MONEY_AMOUNT = 100;
-
-const createAddMoneySchema = z.object({
-  amount: z.coerce.number().positive().min(MIN_ADD_MONEY_AMOUNT),
-  agentId: z.string().min(1, "agentId is required"),
-  transactionId: z.string().trim().min(1, "transactionId is required"),
-  screenshotUrl: z.string().trim().optional().default(""),
-});
 
 const rejectAddMoneySchema = z.object({
   requestId: z.string().min(1).optional(),
   remarks: z.string().trim().optional().default(""),
 });
 
-const updateUpiSchema = z.object({
-  upiId: z.string().trim().min(1, "upiId is required"),
-});
 
 const createAgentSchema = z.object({
   name: z.string().trim().min(1, "name is required"),
@@ -73,8 +57,6 @@ const todayBounds = () => {
   return { start, end };
 };
 
-const generateRequestId = () =>
-  `AM-${Date.now()}-${randomBytes(3).toString("hex").toUpperCase()}`;
 
 const lockAddMoneyRequest = (tx: Prisma.TransactionClient, id: string) =>
   tx.$queryRaw`SELECT "id" FROM "AddMoneyRequest" WHERE "id" = ${id} FOR UPDATE`;
@@ -107,99 +89,6 @@ export const addMoneyAgentMiddleware = async (
 
   req.addMoneyAgent = agent;
   next();
-};
-
-export const getActiveAgents = async (_req: AuthRequest, res: Response) => {
-  try {
-    const agents = await listActiveAgentsForUsers();
-    return res.json(agents);
-  } catch {
-    return res.status(500).json({ message: "Server Error" });
-  }
-};
-
-export const createAddMoneyRequest = async (
-  req: AuthRequest,
-  res: Response
-) => {
-  try {
-    if (!req.user?.userId) {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    const parsed = createAddMoneySchema.safeParse(req.body);
-
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return res.status(400).json({
-        message: issue?.message ?? "Invalid request body",
-      });
-    }
-
-    const { amount, agentId, transactionId, screenshotUrl } = parsed.data;
-
-    const agent = await prisma.agent.findUnique({
-      where: { id: agentId },
-      select: { id: true, isActive: true, userId: true },
-    });
-
-    if (!agent) {
-      return res.status(404).json({ message: "Agent not found" });
-    }
-
-    if (!agent.isActive) {
-      return res.status(400).json({ message: "Agent is inactive" });
-    }
-
-    if (!isAgentUserOnline(getAgentSocketUserId(agent))) {
-      return res.status(400).json({ message: "Agent is not online" });
-    }
-
-    const existing = await prisma.addMoneyRequest.findUnique({
-      where: { transactionId },
-      select: { id: true },
-    });
-
-    if (existing) {
-      return res.status(409).json({ message: "Duplicate transactionId" });
-    }
-
-    const request = await prisma.addMoneyRequest.create({
-      data: {
-        requestId: generateRequestId(),
-        userId: req.user.userId,
-        agentId,
-        amount,
-        transactionId,
-        screenshotUrl: screenshotUrl || null,
-        status: "PENDING",
-      },
-      include: {
-        user: { select: { id: true, name: true, phone: true } },
-        agent: { select: { id: true, name: true, upiId: true, userId: true } },
-      },
-    });
-
-    const agentUserId =
-      (await resolveAgentUserIdForEmit(agentId)) ??
-      (agent.userId ?? agent.id);
-
-    emitAgentAddMoneyRequest(agentUserId, toAgentPendingRequest(request));
-
-    return res.status(201).json({
-      message: "Add money request created",
-      request,
-    });
-  } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return res.status(409).json({ message: "Duplicate transactionId" });
-    }
-
-    return res.status(500).json({ message: "Server Error" });
-  }
 };
 
 export const getAddMoneyHistory = async (req: AuthRequest, res: Response) => {
@@ -247,12 +136,12 @@ export const getAgentDashboard = async (req: AuthRequest, res: Response) => {
           select: { currentBalance: true },
         }),
         prisma.addMoneyRequest.count({
-          where: { agentId: agent.id, status: "PENDING" },
+          where: { agentId: agent.id, status: { in: ["PAYMENT_SUBMITTED","UNDER_VERIFICATION"] } },
         }),
         prisma.addMoneyRequest.count({
           where: {
             agentId: agent.id,
-            status: "CONFIRMED",
+            status: "APPROVED",
             updatedAt: { gte: start, lt: end },
           },
         }),
@@ -324,16 +213,17 @@ export const approveAddMoneyRequest = async (
           throw new Error("REQUEST_NOT_FOUND");
         }
 
-        if (request.status !== "PENDING") {
+        if (!request.transactionId || (request.status !== "UNDER_VERIFICATION" && request.status !== "PAYMENT_SUBMITTED")) {
           throw new Error("REQUEST_ALREADY_PROCESSED");
         }
 
         await lockAddMoneyRequest(tx, request.id);
         await lockAgent(tx, agent.id);
 
+        if (!(await tx.agent.findUnique({where:{id:agent.id}, select:{isActive:true}}))?.isActive) throw new Error("Agent inactive");
         const claim = await tx.addMoneyRequest.updateMany({
-          where: { id: request.id, agentId: agent.id, status: "PENDING" },
-          data: { status: "CONFIRMED", remarks: null },
+          where: { id: request.id, agentId: agent.id, status: { in: ["PAYMENT_SUBMITTED","UNDER_VERIFICATION"] } },
+          data: { status: "APPROVED", remarks: null },
         });
 
         if (claim.count === 0) {
@@ -461,14 +351,15 @@ export const rejectAddMoneyRequest = async (
           throw new Error("REQUEST_NOT_FOUND");
         }
 
-        if (request.status !== "PENDING") {
+        if (!request.transactionId || (request.status !== "UNDER_VERIFICATION" && request.status !== "PAYMENT_SUBMITTED")) {
           throw new Error("REQUEST_ALREADY_PROCESSED");
         }
 
         await lockAddMoneyRequest(tx, request.id);
 
+        if (!(await tx.agent.findUnique({where:{id:agent.id}, select:{isActive:true}}))?.isActive) throw new Error("Agent inactive");
         const claim = await tx.addMoneyRequest.updateMany({
-          where: { id: request.id, agentId: agent.id, status: "PENDING" },
+          where: { id: request.id, agentId: agent.id, status: { in: ["PAYMENT_SUBMITTED","UNDER_VERIFICATION"] } },
           data: {
             status: "REJECTED",
             remarks: parsed.data.remarks || null,
@@ -479,6 +370,7 @@ export const rejectAddMoneyRequest = async (
           throw new Error("REQUEST_ALREADY_PROCESSED");
         }
 
+        await tx.auditLog.create({data:{userId:agent.userId,action:"Recharge rejected",resource:request.id}});
         return tx.addMoneyRequest.findUniqueOrThrow({
           where: { id: request.id },
         });
@@ -506,35 +398,6 @@ export const rejectAddMoneyRequest = async (
       return res.status(400).json({ message: "Request already processed" });
     }
 
-    return res.status(500).json({ message: "Server Error" });
-  }
-};
-
-export const updateAgentUpi = async (req: AuthRequest, res: Response) => {
-  try {
-    const agent = req.addMoneyAgent;
-
-    if (!agent) {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    const parsed = updateUpiSchema.safeParse(req.body);
-
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return res.status(400).json({
-        message: issue?.message ?? "Invalid request body",
-      });
-    }
-
-    const updated = await prisma.agent.update({
-      where: { id: agent.id },
-      data: { upiId: parsed.data.upiId },
-      select: { id: true, name: true, upiId: true, isActive: true },
-    });
-
-    return res.json({ message: "UPI updated", agent: updated });
-  } catch {
     return res.status(500).json({ message: "Server Error" });
   }
 };

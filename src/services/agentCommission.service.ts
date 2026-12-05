@@ -26,11 +26,13 @@ export async function payAgentCommission(
     await tx.user.update({ where: { id: recipient.ownerId }, data: { balance: { increment: amount } } });
   }
 
-  const wallet = await tx.systemWallet.findUniqueOrThrow({ where: { id: treasuryWalletId } });
-  const entry = await tx.systemWalletEntry.create({ data: {
-    walletId: wallet.id, balanceAfter: wallet.balance, amount: -amount,
-    kind: `${recipient.kind} commission: ${requestId}`,
-  } });
+  // The database trigger journals the treasury debit in this transaction.
+  const journal = await tx.systemWalletEntry.findFirstOrThrow({
+    where: {walletId: treasuryWalletId}, orderBy: {id: "desc"}, select: {id: true},
+  });
+  const entry = await tx.systemWalletEntry.update({
+    where: {id: journal.id}, data: {kind: `${recipient.kind} commission: ${requestId}`},
+  });
   await tx.auditLog.create({ data: {
     userId: recipient.ownerId, role: recipient.kind === "Recharge" ? "Agent" : "WITHDRAW_AGENT",
     action: "Agent commission", resource: requestId,

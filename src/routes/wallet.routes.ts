@@ -1,3 +1,4 @@
+import rechargeRoutes from "./recharge.routes";
 import { Router } from "express";
 import {
   createWithdrawalRequest,
@@ -6,7 +7,7 @@ import {
   getWithdrawAgents,
 } from "../controllers/wallet.controller";
 import {
-  createAddMoneyRequest,
+
   getAddMoneyHistory,
 } from "../controllers/addMoney.controller";
 import {
@@ -30,10 +31,7 @@ router.get("/transactions", getWalletTransactions);
 router.get("/withdrawal-history", getWithdrawalHistory);
 router.post("/send-otp", sendWalletVerificationOtp);
 router.post("/verify-otp", verifyWalletVerificationOtp);
-router.post(
-  "/add-money-request",
-  createAddMoneyRequest
-);
+router.use("/add-money-request", rechargeRoutes);
 router.get("/add-money-history", getAddMoneyHistory);
 router.post(
   "/withdraw",

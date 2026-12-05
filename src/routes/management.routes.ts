@@ -30,10 +30,10 @@ router.get("/overview", async (_req,res) => {
   const [wallets,users,agents,recharge,withdrawal,commission,days] = await Promise.all([
     prisma.systemWallet.findMany({where:{id:{in:SYSTEM_WALLET_GAMES.map(getSystemWalletId)}}}),
     prisma.user.count({where:{role:"USER"}}), prisma.user.count({where:{role:{in:["Agent","WITHDRAW_AGENT"]}}}),
-    prisma.addMoneyRequest.aggregate({where:{status:"CONFIRMED"},_sum:{amount:true}}),
+    prisma.addMoneyRequest.aggregate({where:{status:"APPROVED"},_sum:{amount:true}}),
     prisma.withdrawalRequest.aggregate({where:{paymentConfirmed:true},_sum:{amount:true}}),
     prisma.referralCommission.aggregate({_sum:{commission:true}}),
-    prisma.$queryRaw`SELECT to_char(("updatedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS day, SUM(amount) AS amount FROM "AddMoneyRequest" WHERE status='CONFIRMED' GROUP BY 1 ORDER BY 1 DESC`,
+    prisma.$queryRaw`SELECT to_char(("updatedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS day, SUM(amount) AS amount FROM "AddMoneyRequest" WHERE status='APPROVED' GROUP BY 1 ORDER BY 1 DESC`,
   ]);
   const withdrawalsByDay = await prisma.$queryRaw<{day:string;amount:number}[]>`SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS day, SUM(amount) AS amount FROM "WithdrawalRequest" WHERE "paymentConfirmed" GROUP BY 1 ORDER BY 1 DESC`;
   res.json({withdrawalsByDay,wallets,balance:(await prisma.systemWallet.findUnique({where:{id:treasury}}))?.balance??0,users,agents,recharge:recharge._sum.amount??0,withdrawal:withdrawal._sum.amount??0,commission:commission._sum.commission??0,days});
@@ -88,7 +88,7 @@ router.get("/accounts",async(req,res)=>{
 });
 router.get("/accounts/:id",async(req,res)=>{
   const id=String(req.params.id);
-  const [commissions,referred,recharges,agent]=await Promise.all([prisma.referralCommission.aggregate({where:{referrerId:id},_sum:{commission:true}}),prisma.user.count({where:{referredById:id}}),prisma.addMoneyRequest.aggregate({where:{user:{referredById:id},status:"CONFIRMED"},_sum:{amount:true}}),prisma.agent.findFirst({where:{OR:[{userId:id},{id}]},select:{currentBalance:true}})]);
+  const [commissions,referred,recharges,agent]=await Promise.all([prisma.referralCommission.aggregate({where:{referrerId:id},_sum:{commission:true}}),prisma.user.count({where:{referredById:id}}),prisma.addMoneyRequest.aggregate({where:{user:{referredById:id},status:"APPROVED"},_sum:{amount:true}}),prisma.agent.findFirst({where:{OR:[{userId:id},{id}]},select:{currentBalance:true}})]);
   res.json({commissions:commissions._sum.commission??0,referred,recharges:recharges._sum.amount??0,agentBalance:agent?.currentBalance});
 });
 router.put("/accounts/:id",async(req:AuthRequest,res)=>{

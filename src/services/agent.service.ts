@@ -154,8 +154,9 @@ export const resolveAgentForUserId = async (
 };
 
 export const fetchAgentPendingRequests = async (agentId: string) => {
+  await prisma.addMoneyRequest.updateMany({where:{agentId,status:"PAYMENT_SUBMITTED"},data:{status:"UNDER_VERIFICATION"}});
   const requests = await prisma.addMoneyRequest.findMany({
-    where: { agentId, status: "PENDING" },
+    where: { agentId, status: { in: ["PAYMENT_SUBMITTED","UNDER_VERIFICATION"] } },
     orderBy: { createdAt: "asc" },
     include: {
       user: { select: { id: true, name: true, phone: true } },
@@ -165,26 +166,3 @@ export const fetchAgentPendingRequests = async (agentId: string) => {
   return requests.map(toAgentPendingRequest);
 };
 
-export const listActiveAgentsForUsers = async () => {
-  await deactivateOrphanedAgentProfiles();
-
-  const agentUsers = await prisma.user.findMany({
-    where: { role: Role.Agent },
-    select: { id: true, name: true, phone: true },
-    orderBy: { name: "asc" },
-  });
-
-  const profiles = await Promise.all(
-    agentUsers.map((user) => ensureAgentProfileForUser(user))
-  );
-
-  return profiles
-    .filter((agent) => agent.isActive)
-    .map((agent) => ({
-      id: agent.id,
-      name: agent.name,
-      upiId: agent.upiId,
-      isActive: agent.isActive,
-      isOnline: isAgentUserOnline(getAgentSocketUserId(agent)),
-    }));
-};

@@ -12,7 +12,8 @@ type PendingRequestRow = {
   id: string;
   requestId: string;
   amount: number;
-  transactionId: string;
+  transactionId: string | null;
+  submittedAt?: Date | null;
   screenshotUrl: string | null;
   createdAt: Date;
   user: { id: string; name: string; phone: string };
@@ -25,7 +26,7 @@ export const toAgentPendingRequest = (
   requestId: item.requestId,
   user: item.user,
   amount: item.amount,
-  transactionId: item.transactionId,
+  transactionId: item.transactionId ?? "",
   screenshotUrl: item.screenshotUrl ?? null,
-  createdAt: item.createdAt.toISOString(),
+  createdAt: (item.submittedAt ?? item.createdAt).toISOString(),
 });

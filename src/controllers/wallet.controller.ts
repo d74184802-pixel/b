@@ -52,11 +52,11 @@ function mapWithdrawalStatus(status: string): WalletTransactionRecord["status"] 
 }
 
 function mapAddMoneyStatus(status: string): WalletTransactionRecord["status"] {
-  if (status === "PENDING") {
+  if (["PENDING_PAYMENT","PAYMENT_SUBMITTED","UNDER_VERIFICATION"].includes(status)) {
     return "pending";
   }
 
-  if (status === "CONFIRMED") {
+  if (status === "APPROVED") {
     return "completed";
   }
 
@@ -299,7 +299,7 @@ export const getWalletTransactions = async (req: AuthRequest, res: Response) => 
         amount: request.amount,
         status: mapAddMoneyStatus(request.status),
         createdAt: request.createdAt,
-        reference: request.transactionId,
+        reference: request.transactionId ?? request.id,
       });
     }
 

@@ -1,3 +1,4 @@
+import paymentSettings from "./paymentSettings.routes";
 import { Router } from "express";
 import {
   addMoneyAgentMiddleware,
@@ -5,7 +6,7 @@ import {
   getAgentDashboard,
   getAgentPendingRequests,
   rejectAddMoneyRequest,
-  updateAgentUpi,
+
 } from "../controllers/addMoney.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
 
@@ -19,6 +20,6 @@ router.post("/approve-request", approveAddMoneyRequest);
 router.post("/approve-request/:id", approveAddMoneyRequest);
 router.post("/reject-request", rejectAddMoneyRequest);
 router.post("/reject-request/:id", rejectAddMoneyRequest);
-router.put("/update-upi", updateAgentUpi);
+router.use("/payment-settings", paymentSettings);
 
 export default router;

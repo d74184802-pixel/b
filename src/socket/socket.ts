@@ -42,9 +42,9 @@ export const agentRoom = (agentUserId: string) => `agent:${agentUserId}`;
 export const initializeSocket = (socketIO: Server) => {
   io = socketIO;
 
-  setAgentPresenceChangeHandler((agentId, isOnline) => {
-    io.to(SOCKET_ROOMS.public).emit("agents:presence", { agentId, isOnline });
-  });
+
+
+  setAgentPresenceChangeHandler((agentId,isOnline)=>io.to(SOCKET_ROOMS.admin).emit("agents:presence",{agentId,isOnline}));
 
   io.use(async (socket, next) => {
     try {

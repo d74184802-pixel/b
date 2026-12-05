@@ -31,8 +31,10 @@ enum InstantGameType {
 }
 
 enum AddMoneyStatus {
-  PENDING
-  CONFIRMED
+  PENDING_PAYMENT
+  PAYMENT_SUBMITTED
+  UNDER_VERIFICATION
+  APPROVED
   REJECTED
   EXPIRED
 }
@@ -80,6 +82,13 @@ model User {
 }
 
 model Agent {
+  qrUrl String?
+  qrPublicId String?
+  upiVerified Boolean @default(false)
+  available Boolean @default(false)
+  maxPending Int @default(5)
+  maxReserved Float @default(100000)
+  lastAssignedAt DateTime?
   id              String            @id @default(cuid())
   userId          String?           @unique
   name            String
@@ -95,14 +104,19 @@ model Agent {
 }
 
 model AddMoneyRequest {
+  expiresAt DateTime?
+  submittedAt DateTime?
+  paymentUpi String?
+  paymentQr String?
+  @@index([status, expiresAt])
   id             String         @id @default(cuid())
   requestId      String         @unique
   userId         String
   agentId        String
   amount         Float
-  transactionId  String         @unique
+  transactionId  String?        @unique
   screenshotUrl  String?
-  status         AddMoneyStatus @default(PENDING)
+  status         AddMoneyStatus @default(UNDER_VERIFICATION)
   remarks        String?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt

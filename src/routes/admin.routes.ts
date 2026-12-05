@@ -1,3 +1,4 @@
+import {paymentAdmin} from "./paymentSettings.routes";
 import management from "./management.routes";
 import timedResults from "./adminTimedResults.routes";
 import express from "express";
@@ -43,6 +44,7 @@ router.use(adminMiddleware, adminAuditMiddleware);
 
 router.get("/access", (_req, res) => res.set("Cache-Control", "no-store").sendStatus(204));
 router.use("/timed-results", timedResults);
+router.use("/agent-payment-settings",paymentAdmin);
 router.use("/management", management);
 router.use(adminBetHistoryRouter);
 

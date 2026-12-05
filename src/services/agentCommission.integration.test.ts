@@ -49,7 +49,7 @@ it.skipIf(!url)("pays each confirmed agent once and rolls back an unfunded appro
     expect(await withdraw(unfunded.id)).toBe(409);
     expect((await prisma.withdrawalRequest.findUniqueOrThrow({ where: { id: unfunded.id } })).status).toBe("PENDING");
     expect((await prisma.user.findUniqueOrThrow({ where: { id: payer.id } })).balance).toBe(512.5);
-    expect(await prisma.systemWalletEntry.findMany({ orderBy: { id: "asc" }, select: { amount: true, balanceAfter: true } }))
+    expect(await prisma.systemWalletEntry.findMany({ where: {walletId: treasuryWalletId, kind: { not: "Wallet created" }}, orderBy: { id: "asc" }, select: { amount: true, balanceAfter: true } }))
       .toEqual([{ amount: -12.5, balanceAfter: 12.5 }, { amount: -12.5, balanceAfter: 0 }]);
     expect((await prisma.auditLog.findMany({ where: { action: "Agent commission" } })).map(a => a.resource).sort())
       .toEqual([recharge.id, withdrawal.id].sort());
