@@ -16,7 +16,6 @@ export interface AuthRequest extends Request {
   user?: JwtPayload;
   secureBet?: SecurePlaceBetBody & { roundId: string };
   addMoneyAgent?: Agent;
-  walletOtpSessionId?: string;
 }
 
 export const authMiddleware = async (

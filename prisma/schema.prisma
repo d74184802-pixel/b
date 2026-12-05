@@ -84,10 +84,7 @@ model User {
 model Agent {
   qrUrl String?
   qrPublicId String?
-  upiVerified Boolean @default(false)
   available Boolean @default(false)
-  maxPending Int @default(5)
-  maxReserved Float @default(100000)
   lastAssignedAt DateTime?
   id              String            @id @default(cuid())
   userId          String?           @unique

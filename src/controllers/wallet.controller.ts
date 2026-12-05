@@ -180,6 +180,10 @@ export const createWithdrawalRequest = async (
     }
 
     const withdrawal = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`;
+      if (await tx.withdrawalRequest.count({where:{userId,status:"PENDING"}})) {
+        throw new WalletOperationError("You already have a pending withdrawal request");
+      }
       await debitUserBalance(tx, userId, amount);
 
       return tx.withdrawalRequest.create({

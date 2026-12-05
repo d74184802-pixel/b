@@ -19,13 +19,11 @@ import {
   sendForgotPasswordOtp,
   sendLoginOtp,
   sendRegistrationOtp,
-  sendWalletVerificationOtp,
   verifyBankVerificationOtp,
   verifyChangePhoneOtp,
   verifyForgotPasswordOtp,
   verifyLoginOtp,
   verifyRegistrationOtp,
-  verifyWalletVerificationOtp,
 } from "../controllers/otp.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
 import {

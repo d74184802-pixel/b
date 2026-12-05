@@ -16,17 +16,18 @@ export async function allocateRecharge(userId:string, amount:number) {
       if (same.amount !== amount) throw new RechargeError(409,"Finish your current recharge first");
       return same;
     }
-    const agents = await tx.$queryRaw<{id:string;upiId:string;qrUrl:string}[]>`
+    const agents = await tx.$queryRaw<{id:string;upiId:string;qrUrl:string|null}[]>`
       SELECT a.id,a."upiId",a."qrUrl" FROM "Agent" a JOIN "User" u ON u.id=a."userId"
       CROSS JOIN LATERAL (SELECT count(*) n, COALESCE(sum(amount),0) reserved FROM "AddMoneyRequest" r
         WHERE r."agentId"=a.id AND (r.status IN ('PAYMENT_SUBMITTED','UNDER_VERIFICATION')
           OR (r.status='PENDING_PAYMENT' AND r."expiresAt">(clock_timestamp() AT TIME ZONE 'UTC')))) load
       WHERE u.id<>${userId} AND u.role='Agent' AND u."accountStatus"='ACTIVE' AND a."isActive" AND a.available
-        AND a."upiVerified" AND a."qrUrl" IS NOT NULL AND a."qrPublicId" IS NOT NULL
-        AND load.n<a."maxPending" AND load.reserved+${amount}<=LEAST(a."maxReserved",a."currentBalance")
+        AND a."upiId" ~* '^[a-z0-9._-][a-z0-9._-]{1,255}@[a-z]{2,64}$'
+        AND a."upiId" <> ('agent-' || right(u.id,8) || '@upi')
+        AND a."currentBalance"-load.reserved >= ${amount}
       ORDER BY load.n, a."lastAssignedAt" NULLS FIRST, a.id LIMIT 1 FOR UPDATE OF a,u`;
     const agent=agents[0];
-    if (!agent) throw new RechargeError(409,"No verified payment agent is currently available with enough capacity for this recharge");
+    if (!agent) throw new RechargeError(409,"No payment agent is available with sufficient balance for this recharge");
     const setting=await tx.appSetting.findUnique({where:{key:"rechargeExpiryMinutes"}});
     const minutes=Number(setting?.value ?? 10);
     const request=await tx.addMoneyRequest.create({data:{requestId:randomUUID(),userId,agentId:agent.id,amount,
