@@ -1,3 +1,4 @@
+import { signSocketTicket } from "../utils/security/jwt";
 import express from "express";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import { prisma } from "../config/prisma";
@@ -28,8 +29,10 @@ import {
 } from "../controllers/otp.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
 import {
+  adminPasscodeRateLimiter,
   loginRateLimiter,
   otpRateLimiter,
+  apiRateLimiter,
   registerRateLimiter,
   sendLoginOtpRateLimiter,
   sendRegistrationOtpRateLimiter,
@@ -54,10 +57,16 @@ router.post("/change-phone/send-otp", authMiddleware, otpRateLimiter, sendChange
 router.post("/change-phone/verify-otp", authMiddleware, otpRateLimiter, verifyChangePhoneOtp);
 router.post(
   "/admin/verify-passcode",
+  adminPasscodeRateLimiter,
+  loginRateLimiter,
   authMiddleware,
   verifyAdminPasscodeHandler
 );
 router.post("/logout", authMiddleware, logout);
+router.post("/socket-ticket", apiRateLimiter, authMiddleware, (req: AuthRequest, res) => {
+  if (!req.user) return res.sendStatus(401);
+  return res.set("Cache-Control", "no-store").json({ ticket: signSocketTicket(req.user) });
+});
 router.get("/me", authMiddleware, getMe);
 router.get("/referral/history", authMiddleware, async (req: AuthRequest, res) => {
   const before = req.query.before === undefined ? undefined : Number(req.query.before);

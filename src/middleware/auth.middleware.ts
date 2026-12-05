@@ -1,7 +1,7 @@
+import { requestToken } from "../utils/security/browserSession";
 import { Response, NextFunction } from "express";
 import { Agent, Role } from "@prisma/client";
 import {
-  extractBearerToken,
   JwtPayload,
   verifyAccessToken,
 } from "../utils/security/jwt";
@@ -25,7 +25,7 @@ export const authMiddleware = async (
   next: NextFunction
 ) => {
   try {
-    const token = extractBearerToken(req.headers.authorization);
+    const token = requestToken(req);
 
     if (!token) {
       return res.status(401).json({ message: "Unauthorized" });
@@ -62,7 +62,7 @@ export const aviatorAuthMiddleware = async (
   next: NextFunction
 ) => {
   try {
-    const token = extractBearerToken(req.headers.authorization);
+    const token = requestToken(req);
 
     if (!token) {
       return res.status(401).json({ message: "Unauthorized" });
@@ -98,7 +98,7 @@ export const optionalAuthMiddleware = async (
   next: NextFunction
 ) => {
   try {
-    const token = extractBearerToken(req.headers.authorization);
+    const token = requestToken(req);
 
     if (!token) {
       next();

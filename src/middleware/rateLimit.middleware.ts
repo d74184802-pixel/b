@@ -1,4 +1,4 @@
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import type { Request } from "express";
 import type { AuthRequest } from "./auth.middleware";
 
@@ -84,12 +84,5 @@ export const apiRateLimiter = createLimiter(60 * 1000, 120);
 
 export const adminPasscodeRateLimiter = createLimiter(15 * 60 * 1000, 5);
 
-const getClientIpKey = (req: Request): string => {
-  const forwarded = req.headers["x-forwarded-for"];
-
-  if (typeof forwarded === "string") {
-    return forwarded.split(",")[0]?.trim() ?? req.ip ?? "unknown";
-  }
-
-  return req.ip ?? "unknown";
-};
+const getClientIpKey = (req: Request): string =>
+  ipKeyGenerator(req.ip ?? req.socket.remoteAddress ?? "unknown");

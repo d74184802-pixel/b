@@ -41,6 +41,7 @@ const router = express.Router();
 
 router.use(adminMiddleware, adminAuditMiddleware);
 
+router.get("/access", (_req, res) => res.set("Cache-Control", "no-store").sendStatus(204));
 router.use("/timed-results", timedResults);
 router.use("/management", management);
 router.use(adminBetHistoryRouter);

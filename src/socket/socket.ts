@@ -48,7 +48,8 @@ export const initializeSocket = (socketIO: Server) => {
 
   io.use(async (socket, next) => {
     try {
-      const token =
+      const ticket = socket.handshake.auth?.ticket;
+      const token = typeof ticket === "string" ? ticket :
         (socket.handshake.auth?.token as string | undefined) ??
         (typeof socket.handshake.headers.authorization === "string"
           ? socket.handshake.headers.authorization.replace("Bearer ", "")
@@ -61,7 +62,7 @@ export const initializeSocket = (socketIO: Server) => {
         return;
       }
 
-      const decoded = verifyAccessToken(token);
+      const decoded = verifyAccessToken(token, typeof ticket === "string");
       const session = await validateActiveSession(decoded);
 
       if (!session.ok) {

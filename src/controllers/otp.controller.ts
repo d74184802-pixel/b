@@ -1,3 +1,4 @@
+import { deliverToken } from "../utils/security/browserSession";
 import { Response } from "express";
 import bcrypt from "bcrypt";
 import { OtpType, Role } from "@prisma/client";
@@ -210,7 +211,7 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
     });
 
     return res.status(201).json({
-      token,
+      token: deliverToken(req, res, token),
       user: sanitizeUser(user),
       message: referredById
         ? `Registration successful. You received ₹${REFERRAL_SIGNUP_BONUS} referral bonus.`
@@ -319,7 +320,7 @@ export const verifyLoginOtp = async (req: AuthRequest, res: Response) => {
     await logLoginAttempt(req, phone, true, loggedInUser.id);
 
     return res.json({
-      token,
+      token: deliverToken(req, res, token),
       user: sanitizeUser(loggedInUser),
       ...(isAdmin
         ? {

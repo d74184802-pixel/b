@@ -19,10 +19,14 @@ export const signAccessToken = (payload: JwtPayload): string => {
   return jwt.sign(payload, env.jwtSecret(), options);
 };
 
-export const verifyAccessToken = (token: string): JwtPayload => {
+export const signSocketTicket = (payload: JwtPayload) => jwt.sign(payload, env.jwtSecret(), {
+  issuer: "color-trading-api", audience: "color-trading-socket", expiresIn: "30s",
+});
+
+export const verifyAccessToken = (token: string, socketTicket = false): JwtPayload => {
   const decoded = jwt.verify(token, env.jwtSecret(), {
     issuer: "color-trading-api",
-    audience: "color-trading-client",
+    audience: socketTicket ? "color-trading-socket" : "color-trading-client",
   });
 
   if (

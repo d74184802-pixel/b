@@ -1,3 +1,4 @@
+import { deliverToken, clearBrowserSession } from "../utils/security/browserSession";
 import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import { Role } from "@prisma/client";
@@ -109,7 +110,7 @@ export const register = async (req: Request, res: Response) => {
     });
 
     return res.status(201).json({
-      token,
+      token: deliverToken(req, res, token),
       user: sanitizeUser(user),
       message: referredById
         ? `Registration successful. You received ₹${REFERRAL_SIGNUP_BONUS} referral bonus.`
@@ -169,7 +170,7 @@ export const login = async (req: Request, res: Response) => {
     await logLoginAttempt(req, phone, true, user.id);
 
     res.json({
-      token,
+      token: deliverToken(req, res, token),
       user: sanitizeUser(user),
       ...(isAdmin
         ? {
@@ -193,6 +194,7 @@ export const logout = async (req: AuthRequest, res: Response) => {
   }
 
   await revokeUserSession(req.user.userId);
+  clearBrowserSession(res);
 
   const user = await prisma.user.findUnique({
     where: { id: req.user.userId },
@@ -316,7 +318,7 @@ export const verifyAdminPasscodeHandler = async (
 
     return res.json({
       message: "Admin verification successful",
-      token,
+      token: deliverToken(req, res, token),
       adminVerified: true,
       user: sanitizeUser(user),
     });
