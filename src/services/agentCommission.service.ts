@@ -1,0 +1,39 @@
+import { Prisma } from "@prisma/client";
+
+export const treasuryWalletId = "system-treasury";
+
+export class InsufficientCommissionFunds extends Error {}
+
+type Recipient =
+  | { kind: "Recharge"; agentId: string; ownerId: string }
+  | { kind: "Withdrawal"; ownerId: string };
+
+// Called inside the approval transaction after its conditional PENDING claim.
+export async function payAgentCommission(
+  tx: Prisma.TransactionClient, recipient: Recipient, requestId: string, principal: number,
+) {
+  const amount = new Prisma.Decimal(principal).times("0.025")
+    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber();
+  const debit = await tx.systemWallet.updateMany({
+    where: { id: treasuryWalletId, balance: { gte: amount } },
+    data: { balance: { decrement: amount } },
+  });
+  if (!debit.count) throw new InsufficientCommissionFunds("System wallet has insufficient commission funds");
+
+  if (recipient.kind === "Recharge") {
+    await tx.agent.update({ where: { id: recipient.agentId }, data: { currentBalance: { increment: amount } } });
+  } else {
+    await tx.user.update({ where: { id: recipient.ownerId }, data: { balance: { increment: amount } } });
+  }
+
+  const wallet = await tx.systemWallet.findUniqueOrThrow({ where: { id: treasuryWalletId } });
+  const entry = await tx.systemWalletEntry.create({ data: {
+    walletId: wallet.id, balanceAfter: wallet.balance, amount: -amount,
+    kind: `${recipient.kind} commission: ${requestId}`,
+  } });
+  await tx.auditLog.create({ data: {
+    userId: recipient.ownerId, role: recipient.kind === "Recharge" ? "Agent" : "WITHDRAW_AGENT",
+    action: "Agent commission", resource: requestId,
+    metadata: JSON.stringify({ amount, principal, source: recipient.kind, walletEntryId: entry.id }),
+  } });
+}

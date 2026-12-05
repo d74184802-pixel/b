@@ -1,3 +1,4 @@
+import { payAgentCommission, InsufficientCommissionFunds } from "../services/agentCommission.service";
 import { Response, NextFunction } from "express";
 import { Prisma, Role } from "@prisma/client";
 import { randomBytes } from "crypto";
@@ -357,6 +358,7 @@ export const approveAddMoneyRequest = async (
           select: { id: true, balance: true, referredById: true },
         });
 
+        await payAgentCommission(tx, { kind: "Recharge", agentId: agent.id, ownerId: agent.userId ?? agent.id }, request.id, request.amount);
         await payFirstDepositReferral(tx, user.id, user.referredById, request.id);
 
         await tx.auditLog.create({
@@ -401,6 +403,7 @@ export const approveAddMoneyRequest = async (
       balance: result.balance,
     });
   } catch (error) {
+    if (error instanceof InsufficientCommissionFunds) return res.status(409).json({ message: error.message });
     if (error instanceof Error && error.message === "REQUEST_NOT_FOUND") {
       return res.status(404).json({ message: "Add money request not found" });
     }

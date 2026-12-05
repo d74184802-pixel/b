@@ -1,3 +1,4 @@
+import { payAgentCommission, InsufficientCommissionFunds } from "../services/agentCommission.service";
 import { Response, NextFunction } from "express";
 import { Role } from "@prisma/client";
 import { z } from "zod";
@@ -120,6 +121,7 @@ export const approveWithdrawalRequest = async (
         data: { balance: { increment: request.amount } },
       });
 
+      await payAgentCommission(tx, { kind: "Withdrawal", ownerId: agentId }, requestId, request.amount);
       return tx.withdrawalRequest.findUniqueOrThrow({
         where: { id: requestId },
         include: {
@@ -138,6 +140,7 @@ export const approveWithdrawalRequest = async (
       withdrawal: updated,
     });
   } catch (error) {
+    if (error instanceof InsufficientCommissionFunds) return res.status(409).json({ message: error.message });
     if (error instanceof Error && error.message === "REQUEST_ALREADY_PROCESSED") {
       return res.status(400).json({
         message: "Request already processed",

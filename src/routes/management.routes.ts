@@ -6,7 +6,7 @@ import type { AuthRequest } from "../middleware/auth.middleware";
 import { instantGameToWallet, getSystemWalletId, SYSTEM_WALLET_GAMES } from "../services/systemWallet.service";
 
 const router = Router();
-const treasury = "system-treasury";
+import { treasuryWalletId as treasury } from "../services/agentCommission.service";
 const roles = { Users: "USER", Agents: "Agent", "Withdrawal Agents": "WITHDRAW_AGENT", Admin: "ADMIN" } as const;
 const diary = Prisma.sql`
 SELECT id, "createdAt" AS at, "userId" AS owner, (SELECT COALESCE(a."userId",a.id) FROM "Agent" a WHERE a.id = "agentId") AS peer, 'Recharge' AS kind, amount, status::text FROM "AddMoneyRequest"
@@ -16,7 +16,7 @@ UNION ALL SELECT id,"createdAt","referrerId","referredUserId",'Commission',commi
 UNION ALL SELECT id,"createdAt","userId",NULL,game,amount,status FROM "Bet"
 UNION ALL SELECT id,"createdAt","userId",NULL,game::text,amount,status FROM "InstantBet"
 UNION ALL SELECT id,"placedAt","userId",NULL,'AVIATOR',amount,status FROM "AviatorBet"
-UNION ALL SELECT id,"createdAt","userId",resource,action,CASE WHEN action IN ('Generate','Wallet transfer','Add Balance','Remove Balance') THEN (metadata::jsonb->>'amount')::float END,'Completed' FROM "AuditLog" WHERE action NOT LIKE '%VIEW'
+UNION ALL SELECT id,"createdAt","userId",resource,CASE WHEN action = 'Agent commission' THEN 'Commission' ELSE action END,CASE WHEN action IN ('Generate','Wallet transfer','Add Balance','Remove Balance','Agent commission') THEN (metadata::jsonb->>'amount')::float END,'Completed' FROM "AuditLog" WHERE action NOT LIKE '%VIEW'
 `;
 router.get("/diary", async (req,res) => {
   const q=z.object({page:z.coerce.number().int().min(1).max(1000000).default(1), owner:z.string().optional(),kind:z.string().optional()}).parse(req.query);
