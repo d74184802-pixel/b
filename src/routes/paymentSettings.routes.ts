@@ -66,12 +66,26 @@ router.put("/qr",express.raw({type:["image/png","image/jpeg"],limit:"2mb"}),asyn
     const image=sharp(req.body,{limitInputPixels:12000000});
     const metadata=await image.metadata();
     if(!["png","jpeg"].includes(metadata.format??""))throw Error();
-    png=await image.resize({width:1000,height:1000,fit:"inside",withoutEnlargement:true}).png().toBuffer();
-    const {data,info}=await sharp(png).toColourspace("srgb").ensureAlpha().raw().toBuffer({resolveWithObject:true});
-    const code=jsQR(new Uint8ClampedArray(data),info.width,info.height);
-    const uri=new URL(code?.data??"");
-    if(uri.protocol!=="upi:"||uri.hostname!=="pay"||uri.searchParams.get("pa")?.toLowerCase()!==agent.upiId.toLowerCase()||Number(uri.searchParams.get("am"))!==0)throw Error();
-  }catch{return res.status(400).json({message:"Upload a readable PNG or JPEG UPI QR for this UPI ID without a fixed amount"});}
+    png=await image.rotate().resize({width:2400,height:2400,fit:"inside",withoutEnlargement:true}).png().toBuffer();
+  }catch{return res.status(400).json({message:"Choose a valid PNG or JPEG image under 2 MB and 12 megapixels"});}
+  let payload:string|undefined;
+  for(const width of [960,1800,2400]){
+    const {data,info}=await sharp(png).resize({width,height:width,fit:"inside",withoutEnlargement:true})
+      .toColourspace("srgb").ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    payload=jsQR(new Uint8ClampedArray(data),info.width,info.height)?.data;
+    if(payload || Math.max(info.width,info.height)<width)break;
+  }
+  if(!payload)return res.status(400).json({message:"Could not read the QR. Crop around the full code, leave a white margin, and upload again"});
+  let uri:URL;
+  try {uri=new URL(payload.trim());}catch{return res.status(400).json({message:"This QR does not contain a UPI payment link"});}
+  const params=new URLSearchParams();
+  uri.searchParams.forEach((value,key)=>params.append(key.toLowerCase(),value.trim()));
+  if(uri.protocol!=="upi:"||uri.hostname.toLowerCase()!=="pay"||!params.get("pa"))
+    return res.status(400).json({message:"Upload the Receive Money QR from your UPI app"});
+  if(params.getAll("pa").length!==1 || params.get("pa")!.toLowerCase()!==agent.upiId.trim().toLowerCase())
+    return res.status(400).json({message:"The QR payee differs from your saved UPI ID. Check the ID in Payment settings"});
+  if(params.getAll("am").some(value=>Number(value)!==0))
+    return res.status(400).json({message:"This QR specifies a payment amount. Upload a reusable Receive Money QR instead"});
   const uploader=cloud();
   const uploaded=await uploader.upload("data:image/png;base64,"+png.toString("base64"),{folder:"recharge-qr",resource_type:"image"}).catch(()=>{throw new RechargeError(502,"Cloudinary could not accept the QR image. Check the server credentials and try again");});
   let old:string|null;
