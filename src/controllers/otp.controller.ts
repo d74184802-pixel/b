@@ -101,7 +101,7 @@ const handleOtpSendFailure = (res: Response, error: unknown) => {
 const registrationDataSchema = z.object({
   name: z.string().min(1, "Name is required"),
   phone: phoneSchema,
-  referralCode: z.string().min(1).optional(),
+  referralCode: z.string().trim().min(1, "Referral code is required"),
 });
 
 export const sendRegistrationOtp = async (req: AuthRequest, res: Response) => {

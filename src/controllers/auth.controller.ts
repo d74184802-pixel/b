@@ -35,7 +35,7 @@ const registerSchema = z.object({
   name: z.string().min(1, "Name is required"),
   phone: phoneSchema,
   password: passwordSchema,
-  referralCode: z.string().min(1).optional(),
+  referralCode: z.string().trim().min(1, "Referral code is required"),
 });
 
 const loginSchema = z.object({

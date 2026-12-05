@@ -49,9 +49,9 @@ export const generateUniqueReferralCode = async (): Promise<string> => {
   throw new Error("Failed to generate referral code");
 };
 
-export const resolveReferrer = async (referralCode: string | undefined) => {
-  if (!referralCode?.trim()) {
-    return null;
+export const resolveReferrer = async (referralCode: string) => {
+  if (!referralCode.trim()) {
+    throw new Error("INVALID_REFERRAL_CODE");
   }
 
   const normalized = referralCode.trim().toUpperCase();
