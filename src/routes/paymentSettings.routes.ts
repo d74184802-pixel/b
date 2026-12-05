@@ -1,8 +1,9 @@
+import {proofLink} from "../utils/agentPendingPayload";
 import express,{Router} from "express";
 import {z} from "zod";
 import sharp from "sharp";
 import jsQR from "jsqr";
-import {v2 as cloudinary} from "cloudinary";
+import {cloud} from "../services/cloudinary.service";
 import {prisma} from "../config/prisma";
 import type {AuthRequest} from "../middleware/auth.middleware";
 import {outstanding,RechargeError} from "../services/recharge.service";
@@ -19,16 +20,6 @@ async function settings(id:string){
 }
 
 router.get("/",async(req:AuthRequest,res)=>res.json(await settings(req.addMoneyAgent!.id)));
-function cloud(){
-  const name=process.env.CLOUDINARY_CLOUD_NAME ?? process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-  const key=process.env.CLOUDINARY_API_KEY ?? process.env.NEXT_PUBLIC_CLOUDINARY_API_KEY;
-  cloudinary.config({secure:true,...(name && {cloud_name:name}),
-    ...(key && {api_key:key}),
-    ...(process.env.CLOUDINARY_API_SECRET && {api_secret:process.env.CLOUDINARY_API_SECRET})});
-  const cfg=cloudinary.config();
-  if(!cfg.cloud_name||!cfg.api_key||!cfg.api_secret)throw new RechargeError(503,"Cloudinary is not configured on the server");
-  return cloudinary.uploader;
-}
 async function replaceDetails(id:string,expectedUpi:string,data:{upiId?:string;qrUrl:string|null;qrPublicId:string|null}){
   return prisma.$transaction(async tx=>{
     await tx.$queryRaw`SELECT id FROM "Agent" WHERE id=${id} FOR UPDATE`;
@@ -86,10 +77,6 @@ router.put("/qr",express.raw({type:["image/png","image/jpeg"],limit:"2mb"}),asyn
   if (payees.size !== 1) return res.status(400).json({message:"This QR lists conflicting payees. Use a QR with one UPI ID."});
   const [payee] = payees;
   if (!upi.safeParse(payee).success) return res.status(400).json({message:"The payment address encoded in this QR is not a valid UPI ID."});
-  if (payee !== agent.upiId.trim().toLowerCase()) return res.status(400).json({
-    message: "The QR and saved UPI IDs differ.",
-    qrPayee: payee, savedUpi: agent.upiId,
-  });
   if(params.getAll("am").some(value=>Number(value)!==0))
     return res.status(400).json({message:"This QR specifies a payment amount. Upload a reusable Receive Money QR instead"});
   const uploader=cloud();
@@ -107,10 +94,10 @@ router.delete("/qr",async(req:AuthRequest,res)=>{
 });
 paymentAdmin.get("/:owner",async(req,res)=>{
   const agent=await prisma.agent.findUniqueOrThrow({where:{userId:String(req.params.owner)}});
-  const history=await prisma.addMoneyRequest.findMany({where:{agentId:agent.id},orderBy:{createdAt:"desc"},take:50,select:{requestId:true,amount:true,status:true,createdAt:true}});
-  const pendingRequests=await prisma.addMoneyRequest.findMany({where:{agentId:agent.id,status:{in:[...outstanding]}},orderBy:{createdAt:"asc"},select:{requestId:true,amount:true,status:true}});
+  const history=await prisma.addMoneyRequest.findMany({where:{agentId:agent.id},orderBy:{createdAt:"desc"},take:50,select:{id:true,screenshotUrl:true,requestId:true,amount:true,status:true,createdAt:true}});
+  const pendingRequests=await prisma.addMoneyRequest.findMany({where:{agentId:agent.id,status:{in:[...outstanding]}},orderBy:{createdAt:"asc"},select:{id:true,screenshotUrl:true,requestId:true,amount:true,status:true}});
   const setting=await prisma.appSetting.findUnique({where:{key:"rechargeExpiryMinutes"}});
-  res.json({...await settings(agent.id),history,pendingRequests,expiryMinutes:Number(setting?.value??10)});
+  res.json({...await settings(agent.id),history:history.map(proofLink),pendingRequests:pendingRequests.map(proofLink),expiryMinutes:Number(setting?.value??10)});
 });
 paymentAdmin.patch("/:owner",async(req:AuthRequest,res)=>{
   const input=z.object({isActive:z.boolean(),expiryMinutes:z.number().int().min(1).max(1440)}).strict().safeParse(req.body);

@@ -58,7 +58,7 @@ it.skipIf(!url||process.env.LIVE_QR_TEST!=="1")("uploads, previews, replaces and
   const db=await database();
   const {default:settings,paymentAdmin}=await import("./paymentSettings.routes");
   const u=await db.user.create({data:{name:"qr",phone:"qr",email:"qr@fixture.invalid",password:"unused",referralCode:"qr",role:"Agent"}});
-  const a=await db.agent.create({data:{userId:u.id,name:"qr",phone:"qr",upiId:"fixture@upi"}});
+  const a=await db.agent.create({data:{userId:u.id,name:"qr",phone:"qr",upiId:"different@upi"}});
   const app=express();app.use(express.json());
   app.use(async(req:AuthRequest,_res,next)=>{req.user={userId:u.id,role:"Agent",tokenVersion:1};req.addMoneyAgent=await db.agent.findUniqueOrThrow({where:{id:a.id}});next();});
   app.use("/settings",settings);app.use("/admin",paymentAdmin);
@@ -109,3 +109,32 @@ it.skipIf(!url)("submits an authenticated withdrawal without OTP and debits once
     expect(await db.withdrawalRequest.count({where:{userId:user.id,status:"PENDING"}})).toBe(1);
   } finally {server.close();}
 });
+
+it.skipIf(!url||process.env.LIVE_QR_TEST!=="1")("serves authenticated Cloudinary proof only to its permitted viewers",async()=>{
+  const db=await database();
+  const {default:proof}=await import("./rechargeProof.routes");
+  const {cloud}=await import("../services/cloudinary.service");
+  const {v2:cdn}=await import("cloudinary");
+  const make=(id:string,role:"USER"|"Agent")=>db.user.create({data:{name:id,phone:id,email:id+"@fixture.invalid",password:"unused",referralCode:id,role}});
+  const owner=await make("proof-owner","USER"),seller=await make("proof-agent","Agent");
+  const agent=await db.agent.create({data:{userId:seller.id,name:"proof",phone:"proof",upiId:"proof@upi"}});
+  const row=await db.addMoneyRequest.create({data:{requestId:"proof-request",userId:owner.id,agentId:agent.id,amount:100,status:"PENDING_PAYMENT",expiresAt:new Date(Date.now()+600000)}});
+  const app=express();app.use((req:AuthRequest,_res,next)=>{
+    const who=req.get("viewer");req.user={userId:who==="owner"?owner.id:who==="agent"?seller.id:"other",role:who==="admin"||who==="unverified"?"ADMIN":who==="agent"?"Agent":"USER",adminVerified:who==="admin",tokenVersion:1};next();
+  });app.use(proof);
+  const server=app.listen(0,"127.0.0.1");await new Promise<void>(ok=>server.once("listening",ok));
+  const endpoint="http://127.0.0.1:"+(server.address() as AddressInfo).port+"/"+row.id+"/proof";
+  try{
+    const img=await readFile(resolve("src/routes/fixtures/payment-qr.png"));
+    expect((await fetch(endpoint,{method:"PUT",headers:{viewer:"owner","Content-Type":"image/png"},body:new Uint8Array(img)})).status).toBe(204);
+    for(const viewer of ["owner","agent","admin","other","unverified"]){
+      const response=await fetch(endpoint,{headers:{viewer}});
+      expect(response.status).toBe(["other","unverified"].includes(viewer)?404:200);
+    }
+    const saved=await db.addMoneyRequest.findUniqueOrThrow({where:{id:row.id}});
+    expect((await fetch(cdn.url(saved.screenshotUrl!,{type:"authenticated",format:"jpg",secure:true}))).ok).toBe(false);
+  }finally{
+    server.close();const saved=await db.addMoneyRequest.findUniqueOrThrow({where:{id:row.id}});
+    if(saved.screenshotUrl) await cloud().destroy(saved.screenshotUrl,{type:"authenticated",invalidate:true});
+  }
+},90000);

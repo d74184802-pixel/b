@@ -1,3 +1,4 @@
+import {proofLink} from "../utils/agentPendingPayload";
 import { payAgentCommission, InsufficientCommissionFunds } from "../services/agentCommission.service";
 import { Response, NextFunction } from "express";
 import { Prisma, Role } from "@prisma/client";
@@ -105,6 +106,7 @@ export const getAddMoneyHistory = async (req: AuthRequest, res: Response) => {
 
     return res.json(
       history.map((item) => ({
+        screenshotUrl: proofLink(item).screenshotUrl,
         id: item.id,
         requestId: item.requestId,
         amount: item.amount,

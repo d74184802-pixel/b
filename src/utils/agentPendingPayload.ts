@@ -19,6 +19,10 @@ type PendingRequestRow = {
   user: { id: string; name: string; phone: string };
 };
 
+export function proofLink<T extends {id:string;screenshotUrl:string|null}>(row:T){
+  return {...row,screenshotUrl:row.screenshotUrl?.startsWith("recharge-proofs/") ? "/api/wallet/add-money-request/"+encodeURIComponent(row.id)+"/proof" : null};
+}
+
 export const toAgentPendingRequest = (
   item: PendingRequestRow
 ): AgentPendingRequestPayload => ({
@@ -27,6 +31,6 @@ export const toAgentPendingRequest = (
   user: item.user,
   amount: item.amount,
   transactionId: item.transactionId ?? "",
-  screenshotUrl: item.screenshotUrl ?? null,
+  screenshotUrl: item.screenshotUrl?.startsWith("recharge-proofs/") ? proofLink(item).screenshotUrl : item.screenshotUrl,
   createdAt: (item.submittedAt ?? item.createdAt).toISOString(),
 });

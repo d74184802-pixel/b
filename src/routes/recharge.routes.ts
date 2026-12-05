@@ -1,3 +1,4 @@
+import proofRoutes from "./rechargeProof.routes";
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import { toAgentPendingRequest } from "../utils/agentPendingPayload";
 import { prisma } from "../config/prisma";
 
 const router=Router();
+router.use(proofRoutes);
 router.post("/",async(req:AuthRequest,res)=>{
   const parsed=z.object({amount:z.number().min(100).max(100000).multipleOf(0.01)}).strict().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({message:"Provide only a valid recharge amount"});
