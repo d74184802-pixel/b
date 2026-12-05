@@ -76,7 +76,7 @@ router.get("/referral/history", authMiddleware, async (req: AuthRequest, res) =>
   const dayMs = 86400000;
   const istOffset = 330 * 60000;
   const start = Math.floor((Date.now() + istOffset) / dayMs) * dayMs - istOffset;
-  const [total, today, rows] = await prisma.$transaction([
+  const [total, today, rows, commissions, rewards] = await prisma.$transaction([
     prisma.user.count({ where }),
     prisma.user.count({ where: { ...where, createdAt: { gte: new Date(start), lt: new Date(start + dayMs) } } }),
     prisma.user.findMany({
@@ -84,9 +84,15 @@ router.get("/referral/history", authMiddleware, async (req: AuthRequest, res) =>
       select: { publicId: true, name: true, createdAt: true },
       orderBy: { publicId: "desc" }, take: 21,
     }),
+    prisma.referralCommission.aggregate({ where: { referrerId: where.referredById }, _sum: { commission: true } }),
+    prisma.$queryRaw<{ amount: number }[]>`
+      SELECT COALESCE(SUM((metadata::jsonb->>'amount')::numeric), 0)::float8 AS amount
+      FROM "AuditLog" WHERE "userId" = ${where.referredById} AND action = 'FIRST_DEPOSIT_REFERRAL_REWARD'
+    `,
   ], { isolationLevel: "RepeatableRead" });
+  const totalEarnings = Math.round(((commissions._sum.commission ?? 0) + rewards[0].amount) * 100) / 100;
   const entries = rows.slice(0, 20);
-  res.set("Cache-Control", "private, no-store").json({ total, today, entries, next: rows.length > 20 ? entries[19].publicId : null });
+  res.set("Cache-Control", "private, no-store").json({ total, today, totalEarnings, entries, next: rows.length > 20 ? entries[19].publicId : null });
 });
 router.get("/referral", authMiddleware, getReferralInfo);
 
