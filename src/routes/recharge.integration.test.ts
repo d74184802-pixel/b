@@ -40,7 +40,9 @@ it.skipIf(!url)("allocates fairly using uncommitted agent balance, claims UTRs, 
   expect(a.agentId).not.toBe(b.agentId);
   expect(a.expiresAt!.getTime()-start).toBeGreaterThanOrEqual(600000);
   expect((await allocateRecharge(users[2].id,500)).id).toBe(a.id);
-  await expect(allocateRecharge(users[4].id,101)).rejects.toThrow("balance");
+  const lowBalance = await allocateRecharge(users[4].id,101);
+  expect(agents.map(agent=>agent.id)).toContain(lowBalance.agentId);
+  await cancelRecharge(users[4].id,lowBalance.id);
   await expect(submitRecharge(users[4].id,a.id,"123456789012")).rejects.toThrow("not found");
   await submitRecharge(users[2].id,a.id,"123456789012");
   await expect(submitRecharge(users[3].id,b.id,"123456789012")).rejects.toMatchObject({code:"P2002"});
@@ -53,11 +55,15 @@ it.skipIf(!url)("allocates fairly using uncommitted agent balance, claims UTRs, 
   await rejectAddMoneyRequest({params:{id:a.id},body:{},addMoneyAgent:agent} as unknown as AuthRequest,reply as unknown as express.Response);
   expect((await db.addMoneyRequest.findUniqueOrThrow({where:{id:a.id}})).status).toBe("REJECTED");
   expect(a.paymentQr).toBeNull();
-  await expect(allocateRecharge(users[4].id,700)).rejects.toThrow("balance");
+  const unfunded = await allocateRecharge(users[4].id,700);
+  expect(agents.map(agent=>agent.id)).toContain(unfunded.agentId);
+  await cancelRecharge(users[4].id,unfunded.id);
   const c=await allocateRecharge(users[4].id,400);
   const d=await allocateRecharge(users[5].id,400);
   expect(c.agentId).not.toBe(d.agentId);
-  await expect(allocateRecharge(users[6].id,300)).rejects.toThrow("balance");
+  const reservedFallback = await allocateRecharge(users[6].id,300);
+  expect(agents.map(agent=>agent.id)).toContain(reservedFallback.agentId);
+  await cancelRecharge(users[6].id,reservedFallback.id);
   await db.agent.update({where:{id:c.agentId},data:{available:false}});
   await db.user.update({where:{id:agents.find(x=>x.id===d.agentId)!.userId!},data:{accountStatus:"BLOCKED"}});
   expect((await allocateRecharge(users[6].id,100)).agentId).toBe(c.agentId);

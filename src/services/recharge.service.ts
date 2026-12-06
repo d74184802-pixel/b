@@ -24,12 +24,13 @@ export async function allocateRecharge(userId:string, amount:number) {
       WHERE u.id<>${userId} AND u.role='Agent' AND u."accountStatus"='ACTIVE'
         AND a."upiId" ~* '^[a-z0-9._-][a-z0-9._-]{1,255}@[a-z]{2,64}$'
         AND a."upiId" <> ('agent-' || right(u.id,8) || '@upi')
-        AND a."currentBalance"-load.reserved >= ${amount}
-      ORDER BY a.available DESC, (a.available AND a."isActive") DESC,
+      ORDER BY (a."currentBalance"-load.reserved >= ${amount}) DESC,
+        CASE WHEN a."currentBalance"-load.reserved < ${amount} THEN a."currentBalance"-load.reserved END DESC,
+        a.available DESC, (a.available AND a."isActive") DESC,
         CASE WHEN NOT (a.available AND a."isActive") THEN a."currentBalance"-load.reserved END DESC,
         load.n, a."lastAssignedAt" NULLS FIRST, a.id LIMIT 1 FOR UPDATE OF a,u`;
     const agent=agents[0];
-    if (!agent) throw new RechargeError(409,"No payment agent is available with sufficient balance for this recharge");
+    if (!agent) throw new RechargeError(409,"No eligible payment agent is available for this recharge");
     const setting=await tx.appSetting.findUnique({where:{key:"rechargeExpiryMinutes"}});
     const minutes=Number(setting?.value ?? 10);
     const request=await tx.addMoneyRequest.create({data:{requestId:randomUUID(),userId,agentId:agent.id,amount,
