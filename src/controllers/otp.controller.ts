@@ -685,7 +685,6 @@ export const saveBankDetails = async (req: AuthRequest, res: Response) => {
 
     const parsed = z
       .object({
-        otpActionToken: z.string().min(1, "OTP verification required"),
         accountNumber: z.string().trim().optional(),
         ifscCode: z.string().trim().optional(),
         upiId: z.string().trim().min(1, "UPI ID is required"),
@@ -718,17 +717,9 @@ export const saveBankDetails = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    const tokenPayload = verifyOtpActionToken(
-      parsed.data.otpActionToken,
-      OtpType.BANK_VERIFICATION,
-      userId
-    );
-
-    await consumeVerifiedSession(tokenPayload.sessionId, OtpType.BANK_VERIFICATION);
-
     return res.json({
       success: true,
-      message: "Bank details verified and saved",
+      message: "Bank details accepted",
       bankDetails: {
         accountNumber: parsed.data.accountNumber ?? null,
         ifscCode: parsed.data.ifscCode?.toUpperCase() ?? null,
@@ -738,6 +729,6 @@ export const saveBankDetails = async (req: AuthRequest, res: Response) => {
       },
     });
   } catch {
-    return res.status(403).json({ message: "Invalid or expired OTP verification" });
+    return res.status(500).json({ message: "Server Error" });
   }
 };
