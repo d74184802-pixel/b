@@ -357,6 +357,7 @@ model SystemWalletEntry {
 }
 
 model Lifafa {
+  cancelledAt DateTime?
   id String @id
   requestId String @unique
   creator String

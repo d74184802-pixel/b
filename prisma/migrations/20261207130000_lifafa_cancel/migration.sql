@@ -1,0 +1,1 @@
+ALTER TABLE "Lifafa" ADD COLUMN "cancelledAt" TIMESTAMP(3);

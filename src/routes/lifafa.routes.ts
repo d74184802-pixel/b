@@ -34,11 +34,36 @@ lifafaAdmin.post("/", async (req:AuthRequest,res,next)=>{
     res.json({id});
   }catch(e){if(e instanceof Conflict)return res.status(409).json({message:e.message});next(e);}
 });
+lifafaAdmin.get("/",async(req,res)=>{
+  const page=z.coerce.number().int().min(1).max(100000).safeParse(req.query.page??1);
+  if(!page.success)return res.sendStatus(400);
+  const rows=await prisma.lifafa.findMany({orderBy:[{expiresAt:"desc"},{id:"desc"}],skip:(page.data-1)*20,take:21,
+    select:{id:true,slots:true,claimed:true,paise:true,expiresAt:true,cancelledAt:true}});
+  res.set("Cache-Control","no-store").json({entries:rows.slice(0,20),more:rows.length>20});
+});
+lifafaAdmin.post("/:id/cancel",async(req:AuthRequest,res,next)=>{
+  const id=String(req.params.id);
+  try{
+    await prisma.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM "Lifafa" WHERE id=${id} FOR UPDATE`;
+      const item=await tx.lifafa.findUnique({where:{id}});
+      if(!item)throw new Conflict("Lifafa not found.");
+      if(item.cancelledAt)return;
+      if(item.slots===item.claimed)throw new Conflict("Lifafa fully claimed.");
+      const refund=(item.paise/item.slots)*(item.slots-item.claimed)/100;
+      await tx.lifafa.update({where:{id},data:{cancelledAt:new Date()}});
+      const wallet=await tx.systemWallet.update({where:{id:treasuryWalletId},data:{balance:{increment:refund}}});
+      await tx.systemWalletEntry.create({data:{walletId:wallet.id,amount:refund,balanceAfter:wallet.balance,kind:"Lifafa cancelled "+id}});
+      await tx.auditLog.create({data:{userId:req.user!.userId,action:"Lifafa cancelled",resource:id,metadata:JSON.stringify({refund})}});
+    });
+    res.sendStatus(204);
+  }catch(e){if(e instanceof Conflict)return res.status(409).json({message:e.message});next(e);}
+});
 lifafa.use(authMiddleware);
 lifafa.get("/:id",async(req:AuthRequest,res)=>{
   const item=await prisma.lifafa.findUnique({where:{id:String(req.params.id)},include:{claims:{where:{userId:req.user!.userId},select:{userId:true}}}});
   if(!item)return res.status(404).json({message:"Lifafa not found."});
-  res.set("Cache-Control","no-store").json({slots:item.slots,claimed:item.claimed,share:item.paise/item.slots/100,expiresAt:item.expiresAt,now:Date.now(),mine:!!item.claims.length});
+  res.set("Cache-Control","no-store").json({cancelled:!!item.cancelledAt,slots:item.slots,claimed:item.claimed,share:item.paise/item.slots/100,expiresAt:item.expiresAt,now:Date.now(),mine:!!item.claims.length});
 });
 lifafa.post("/:id/claim",async(req:AuthRequest,res,next)=>{
   const id=String(req.params.id),userId=req.user!.userId;
@@ -46,7 +71,7 @@ lifafa.post("/:id/claim",async(req:AuthRequest,res,next)=>{
     await prisma.$transaction(async tx=>{
       await tx.$queryRaw`SELECT id FROM "Lifafa" WHERE id=${id} FOR UPDATE`;
       if(await tx.lifafaClaim.findUnique({where:{lifafaId_userId:{lifafaId:id,userId}}}))return;
-      const rows=await tx.$queryRaw<{share:number}[]>`UPDATE "Lifafa" SET claimed=claimed+1 WHERE id=${id} AND claimed<slots AND "expiresAt">clock_timestamp() AT TIME ZONE 'UTC' RETURNING (paise/slots) AS share`;
+      const rows=await tx.$queryRaw<{share:number}[]>`UPDATE "Lifafa" SET claimed=claimed+1 WHERE id=${id} AND "cancelledAt" IS NULL AND claimed<slots AND "expiresAt">clock_timestamp() AT TIME ZONE 'UTC' RETURNING (paise/slots) AS share`;
       if(!rows.length)throw new Conflict("Lifafa is no longer available.");
       const amount=rows[0].share/100;
       const wallet=await creditUserBalance(tx,userId,amount);
