@@ -184,11 +184,12 @@ export const createWithdrawalRequest = async (
       if (await tx.withdrawalRequest.count({where:{userId,status:"PENDING"}})) {
         throw new WalletOperationError("You already have a pending withdrawal request");
       }
-      await debitUserBalance(tx, userId, amount);
+      const debited = await debitUserBalance(tx, userId, amount);
 
       return tx.withdrawalRequest.create({
         data: {
           userId,
+          balanceAfter: debited.balance,
           withdrawalAgentId,
           amount,
           upiId,
@@ -261,7 +262,8 @@ export const getWalletTransactions = async (req: AuthRequest, res: Response) => 
     const { page, limit } = parsed.data;
     const fetchLimit = page * limit;
 
-    const [bets, withdrawals, transfers, addMoneyRequests] = await Promise.all([
+    const [claims, bets, withdrawals, transfers, addMoneyRequests] = await Promise.all([
+      prisma.lifafaClaim.findMany({where:{userId},orderBy:{createdAt:"desc"},take:fetchLimit}),
       prisma.bet.findMany({
         where: { userId },
         orderBy: { createdAt: "desc" },
@@ -294,6 +296,18 @@ export const getWalletTransactions = async (req: AuthRequest, res: Response) => 
     ]);
 
     const records: WalletTransactionRecord[] = [];
+
+    for (const claim of claims) {
+      records.push({
+        id: "lifafa_" + claim.lifafaId,
+        type: "bonus",
+        title: "Lifafa claimed",
+        amount: claim.amount,
+        status: "completed",
+        createdAt: claim.createdAt,
+        reference: claim.lifafaId,
+      });
+    }
 
     for (const request of addMoneyRequests) {
       records.push({

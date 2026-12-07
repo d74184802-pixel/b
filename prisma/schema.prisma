@@ -50,6 +50,8 @@ enum OtpType {
 }
 
 model User {
+  createdLifafas Lifafa[]
+  lifafaClaims LifafaClaim[]
   referralRewardPending Boolean @default(false)
   accountStatus String @default("ACTIVE")
   id                  String   @id @default(cuid())
@@ -102,6 +104,7 @@ model Agent {
 }
 
 model AddMoneyRequest {
+  balanceAfter Float?
   expiresAt DateTime?
   submittedAt DateTime?
   paymentUpi String?
@@ -151,6 +154,7 @@ model TransferAccessRule {
 }
 
 model WithdrawalRequest {
+  balanceAfter Float?
   id                String   @id @default(cuid())
   userId            String
   withdrawalAgentId String?
@@ -350,4 +354,27 @@ model SystemWalletEntry {
   kind         String
   createdAt    DateTime @default(now())
   @@index([walletId, createdAt])
+}
+
+model Lifafa {
+  id String @id
+  requestId String @unique
+  creator String
+  createdBy User @relation(fields:[creator], references:[id], onDelete:Restrict)
+  slots Int
+  paise Int
+  claimed Int @default(0)
+  expiresAt DateTime @default(dbgenerated("((now() AT TIME ZONE 'UTC') + interval '10 minutes')"))
+  claims LifafaClaim[]
+}
+
+model LifafaClaim {
+  lifafaId String
+  userId String
+  amount Float
+  balanceAfter Float
+  createdAt DateTime @default(now())
+  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
+  lifafa Lifafa @relation(fields:[lifafaId],references:[id])
+  @@id([lifafaId,userId])
 }

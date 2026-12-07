@@ -3,6 +3,7 @@ import { Server } from "socket.io";
 import express from "express";
 
 import { validateSecurityEnv, env } from "./config/env";
+import { lifafa } from "./routes/lifafa.routes";
 import authRoutes from "./routes/auth.routes";
 import adminRoutes from "./routes/admin.routes";
 import { initializeSocket } from "./socket/socket";
@@ -76,6 +77,7 @@ const io = new Server(httpServer, {
 initializeSocket(io);
 
 app.use("/api/admin", adminRoutes);
+app.use("/api/lifafa", lifafa);
 app.use("/api/auth", authRoutes);
 app.use("/api/bets", betRoutes);
 app.use("/api/analytics", analyticsRoutes);

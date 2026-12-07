@@ -1,0 +1,4 @@
+CREATE TABLE "Lifafa" (id TEXT PRIMARY KEY, "requestId" TEXT NOT NULL UNIQUE, creator TEXT NOT NULL REFERENCES "User"(id), slots INTEGER NOT NULL CHECK(slots>0), paise INTEGER NOT NULL CHECK(paise>0 AND paise%slots=0), claimed INTEGER NOT NULL DEFAULT 0 CHECK(claimed BETWEEN 0 AND slots), "expiresAt" TIMESTAMP(3) NOT NULL DEFAULT ((now() AT TIME ZONE 'UTC') + interval '10 minutes'));
+CREATE TABLE "LifafaClaim" ("lifafaId" TEXT NOT NULL REFERENCES "Lifafa"(id), "userId" TEXT NOT NULL REFERENCES "User"(id), amount DOUBLE PRECISION NOT NULL, "balanceAfter" DOUBLE PRECISION NOT NULL, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY ("lifafaId","userId"));
+ALTER TABLE "AddMoneyRequest" ADD COLUMN "balanceAfter" DOUBLE PRECISION;
+ALTER TABLE "WithdrawalRequest" ADD COLUMN "balanceAfter" DOUBLE PRECISION;

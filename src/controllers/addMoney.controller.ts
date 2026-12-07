@@ -245,6 +245,7 @@ export const approveAddMoneyRequest = async (
           select: { id: true, balance: true, referredById: true },
         });
 
+        await tx.addMoneyRequest.update({where:{id:request.id},data:{balanceAfter:user.balance}});
         await payAgentCommission(tx, { kind: "Recharge", agentId: agent.id, ownerId: agent.userId ?? agent.id }, request.id, request.amount);
         await payFirstDepositReferral(tx, user.id, user.referredById, request.id);
 

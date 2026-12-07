@@ -5,7 +5,11 @@ import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import { instantGameToWallet, getSystemWalletId, SYSTEM_WALLET_GAMES } from "../services/systemWallet.service";
 
+import { paymentHistory } from "./paymentHistory.routes";
+import { lifafaAdmin } from "./lifafa.routes";
 const router = Router();
+router.use("/payment-history",paymentHistory);
+router.use("/lifafa",lifafaAdmin);
 import { treasuryWalletId as treasury } from "../services/agentCommission.service";
 const roles = { Users: "USER", Agents: "Agent", "Withdrawal Agents": "WITHDRAW_AGENT", Admin: "ADMIN" } as const;
 const diary = Prisma.sql`
