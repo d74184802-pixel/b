@@ -63,21 +63,24 @@ lifafa.use(authMiddleware);
 lifafa.get("/:id",async(req:AuthRequest,res)=>{
   const item=await prisma.lifafa.findUnique({where:{id:String(req.params.id)},include:{claims:{where:{userId:req.user!.userId},select:{userId:true}}}});
   if(!item)return res.status(404).json({message:"Lifafa not found."});
-  res.set("Cache-Control","no-store").json({cancelled:!!item.cancelledAt,slots:item.slots,claimed:item.claimed,share:item.paise/item.slots/100,expiresAt:item.expiresAt,now:Date.now(),mine:!!item.claims.length});
+  const status=item.claims.length?"claimed":item.cancelledAt?"cancelled":item.claimed===item.slots?"full":item.expiresAt.getTime()<=Date.now()?"expired":"open";
+  res.set("Cache-Control","private, no-store").json({status});
 });
 lifafa.post("/:id/claim",async(req:AuthRequest,res,next)=>{
   const id=String(req.params.id),userId=req.user!.userId;
   try{
-    await prisma.$transaction(async tx=>{
+    const credited=await prisma.$transaction(async tx=>{
       await tx.$queryRaw`SELECT id FROM "Lifafa" WHERE id=${id} FOR UPDATE`;
-      if(await tx.lifafaClaim.findUnique({where:{lifafaId_userId:{lifafaId:id,userId}}}))return;
+      const prior=await tx.lifafaClaim.findUnique({where:{lifafaId_userId:{lifafaId:id,userId}}});
+      if(prior)return prior.amount;
       const rows=await tx.$queryRaw<{share:number}[]>`UPDATE "Lifafa" SET claimed=claimed+1 WHERE id=${id} AND "cancelledAt" IS NULL AND claimed<slots AND "expiresAt">clock_timestamp() AT TIME ZONE 'UTC' RETURNING (paise/slots) AS share`;
       if(!rows.length)throw new Conflict("Lifafa is no longer available.");
       const amount=rows[0].share/100;
       const wallet=await creditUserBalance(tx,userId,amount);
       await tx.lifafaClaim.create({data:{lifafaId:id,userId,amount,balanceAfter:wallet.balance}});
       await tx.auditLog.create({data:{userId,action:"Lifafa claimed",resource:id,metadata:JSON.stringify({amount,balanceAfter:wallet.balance})}});
+      return amount;
     });
-    res.sendStatus(204);
+    res.set("Cache-Control","private, no-store").json({amount:credited});
   }catch(e){if(e instanceof Conflict)return res.status(409).json({message:e.message});next(e);}
 });

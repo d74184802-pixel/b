@@ -23,8 +23,10 @@ it.skipIf(!process.env.RECHARGE_TEST_DATABASE_URL)("reserves once, serializes cl
     expect(a.status).toBe(200);const {id}=await a.json();expect((await b.json()).id).toBe(id);
     expect((await create(randomUUID(),8000)).status).toBe(409);
     const claim=(i:number,gift=id)=>fetch(base+"/gift/"+gift+"/claim",{method:"POST",headers:{viewer:users[i].id}});
-    await Promise.all([claim(1),claim(1)]);
-    const race=await Promise.all([claim(2),claim(3)]);expect(race.map(r=>r.status).sort()).toEqual([204,409]);
+    const preview=await fetch(base+"/gift/"+id,{headers:{viewer:users[1].id}});
+    expect(await preview.json()).toEqual({status:"open"});
+    for(const response of await Promise.all([claim(1),claim(1)]))expect(await response.json()).toEqual({amount:40});
+    const race=await Promise.all([claim(2),claim(3)]);expect(race.map(r=>r.status).sort()).toEqual([200,409]);
     expect(await prisma.lifafaClaim.count({where:{lifafaId:id}})).toBe(2);
     expect((await prisma.user.findUniqueOrThrow({where:{id:users[1].id}})).balance-users[1].balance).toBe(40);
     expect((await prisma.systemWallet.findUniqueOrThrow({where:{id:"system-treasury"}})).balance).toBe(20);
