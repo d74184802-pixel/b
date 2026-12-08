@@ -92,7 +92,7 @@ async function settle(id: string) {
     for (const bet of bets) {
       const { netPayout } = applyWinFee(calculateWinAmount(bet, outcome));
       await tx.bet.update({ where: { id: bet.id }, data: { status: netPayout ? "WIN" : "LOSS", winAmount: netPayout } });
-      if (netPayout) await tx.user.update({ where: { id: bet.userId }, data: { balance: { increment: netPayout } } });
+      if (netPayout) await tx.user.update({ where: { id: bet.userId }, data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: Math.max(0, netPayout - bet.amount) } } });
       await distributeReferralCommission(tx, bet, walletGame);
       delta += bet.amount - netPayout - calculatePlatformFee(bet.amount);
     }

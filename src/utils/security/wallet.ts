@@ -40,7 +40,8 @@ export const debitUserBalance = async (
 export const creditUserBalance = async (
   tx: Prisma.TransactionClient,
   userId: string,
-  amount: number
+  amount: number,
+  winnings = 0
 ) => {
   if (amount <= 0) {
     throw new WalletOperationError("Invalid credit amount");
@@ -48,7 +49,7 @@ export const creditUserBalance = async (
 
   return tx.user.update({
     where: { id: userId },
-    data: { balance: { increment: amount } },
+    data: { balance: { increment: amount }, withdrawableWinnings: { increment: winnings } },
     select: { id: true, balance: true, role: true },
   });
 };

@@ -5,7 +5,6 @@ import { prisma } from "../config/prisma";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import {
   WalletOperationError,
-  debitUserBalance,
 } from "../utils/security/wallet";
 import { logAudit } from "../services/audit.service";
 import {
@@ -184,12 +183,18 @@ export const createWithdrawalRequest = async (
       if (await tx.withdrawalRequest.count({where:{userId,status:"PENDING"}})) {
         throw new WalletOperationError("You already have a pending withdrawal request");
       }
-      const debited = await debitUserBalance(tx, userId, amount);
+      const reserved = await tx.user.updateMany({
+        where: { id: userId, withdrawableWinnings: { gte: amount }, balance: { gte: amount } },
+        data: { withdrawableWinnings: { decrement: amount }, balance: { decrement: amount } },
+      });
+      if (!reserved.count) throw new WalletOperationError("Amount exceeds available game winnings");
+      const debited = await tx.user.findUniqueOrThrow({where:{id:userId},select:{balance:true}});
 
       return tx.withdrawalRequest.create({
         data: {
           userId,
           balanceAfter: debited.balance,
+          winningsDebited: amount,
           withdrawalAgentId,
           amount,
           upiId,

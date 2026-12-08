@@ -211,7 +211,7 @@ export const rejectWithdrawalRequest = async (
 
       await tx.user.update({
         where: { id: current.userId },
-        data: { balance: { increment: current.amount } },
+        data: { balance: { increment: current.amount }, withdrawableWinnings: { increment: current.winningsDebited } },
       });
 
       return tx.withdrawalRequest.findUniqueOrThrow({

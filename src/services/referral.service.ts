@@ -100,6 +100,7 @@ export const getWithdrawalPlayRequirement = async (userId: string) => {
   const totalPlayed = await getUserTotalPlayedAmount(userId);
 
   return {
+    withdrawableWinnings: (await prisma.user.findUniqueOrThrow({where:{id:userId},select:{withdrawableWinnings:true}})).withdrawableWinnings,
     minPlayAmount: MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
     totalPlayed,
     isEligible: totalPlayed >= MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,

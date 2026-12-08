@@ -293,7 +293,7 @@ export const cashOutAviatorBet = async (input: {
         throw new AviatorBetError("Bet already settled");
       }
 
-      const user = await creditUserBalance(tx, input.userId, payout);
+      const user = await creditUserBalance(tx, input.userId, payout, Math.max(0, payout - bet.amount));
 
       await applyAviatorHouseSettlement(tx, {
         stake: bet.amount,

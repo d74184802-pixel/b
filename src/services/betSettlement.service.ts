@@ -77,7 +77,7 @@ export const settleBetsForOutcome = async (
       if (netPayout > 0) {
         await tx.user.update({
           where: { id: bet.userId },
-          data: { balance: { increment: netPayout } },
+          data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: Math.max(0, netPayout - bet.amount) } },
         });
         await creditSystemWallet(tx, fee, "color");
       }

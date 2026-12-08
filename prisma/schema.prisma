@@ -50,6 +50,7 @@ enum OtpType {
 }
 
 model User {
+  withdrawableWinnings Float @default(0)
   createdLifafas Lifafa[]
   lifafaClaims LifafaClaim[]
   referralRewardPending Boolean @default(false)
@@ -154,6 +155,7 @@ model TransferAccessRule {
 }
 
 model WithdrawalRequest {
+  winningsDebited Float @default(0)
   balanceAfter Float?
   id                String   @id @default(cuid())
   userId            String

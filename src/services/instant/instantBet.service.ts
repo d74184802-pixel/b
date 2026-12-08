@@ -125,7 +125,7 @@ export async function playInstantGame(input: {
       let userBalance = 0;
 
       if (netPayout > 0) {
-        const user = await creditUserBalance(tx, input.userId, netPayout);
+        const user = await creditUserBalance(tx, input.userId, netPayout, Math.max(0, netPayout - input.body.amount));
         userBalance = user.balance;
       } else {
         const user = await tx.user.findUniqueOrThrow({

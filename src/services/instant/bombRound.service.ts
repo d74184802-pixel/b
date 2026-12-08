@@ -131,7 +131,7 @@ async function settleBombRoundInTx(
 
   let balance = 0;
   if (netPayout > 0) {
-    const user = await creditUserBalance(tx, userId, netPayout);
+    const user = await creditUserBalance(tx, userId, netPayout, Math.max(0, netPayout - amount));
     balance = user.balance;
   } else {
     const user = await tx.user.findUniqueOrThrow({
