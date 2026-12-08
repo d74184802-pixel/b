@@ -13,7 +13,7 @@ import { calculateWinAmount } from "../services/betSettlement.service";
 import { applyWinFee } from "../utils/winFee";
 import { debitUserBalance, returnedWinnings, WalletOperationError } from "../utils/security/wallet";
 import { calculatePlatformFee, distributeReferralCommission } from "../services/referralCommission.service";
-import { getSystemWalletId } from "../services/systemWallet.service";
+import { adjustSystemWallet, getSystemWalletId } from "../services/systemWallet.service";
 
 const games: TimedColorGame[] = ["PARITY", "SAPRE"];
 const router = Router();
@@ -96,7 +96,7 @@ async function settle(id: string) {
       await distributeReferralCommission(tx, bet, walletGame);
       delta += bet.amount - netPayout - calculatePlatformFee(bet.amount);
     }
-    if (delta) await tx.systemWallet.update({ where: { id: getSystemWalletId(walletGame) }, data: { balance: { increment: Math.round(delta * 100) / 100 } } });
+    await adjustSystemWallet(tx, delta, walletGame);
     await tx.timedColorRound.update({ where: { id }, data: { settledAt: new Date(), resultNumber: outcome.number, resultColor: outcome.color } });
   }, { timeout: 120_000 });
 }

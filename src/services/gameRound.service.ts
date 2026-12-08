@@ -2,7 +2,6 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { Outcome } from "./resultQueue.service";
 import { settleBetsForOutcome } from "./betSettlement.service";
-import { applySystemWalletSettlement } from "./riskAnalysis.service";
 import {
   getActiveRoundId,
   getActiveRoundNumber,
@@ -34,24 +33,18 @@ export const finalizePublishedRound = async (
 ) => {
   const roundData = buildRoundWriteData(roundNumber, roundId, outcome);
 
-  const existing = await prisma.gameRound.findFirst({
-    where: { roundNumber },
-    select: { id: true },
-  });
-
-  const round = existing
-    ? await prisma.gameRound.update({
-        where: { id: existing.id },
-        data: roundData,
-      })
-    : await prisma.gameRound.create({
-        data: roundData,
-      });
-
-  await applySystemWalletSettlement(outcome, roundId);
-  await settleBetsForOutcome(outcome, roundId);
-
-  return round;
+  return prisma.$transaction(async tx => {
+    const round = await tx.gameRound.upsert({
+      where: { roundNumber },
+      create: roundData,
+      update: {},
+    });
+    if (round.roundId !== roundId || round.resultNumber !== outcome.number || round.resultColor !== outcome.color) {
+      throw new Error("Round already recorded with another result");
+    }
+    await settleBetsForOutcome(tx, outcome, roundId);
+    return round;
+  }, { timeout: 120_000 });
 };
 
 export const savePublishedRound = async (outcome: Outcome) => {

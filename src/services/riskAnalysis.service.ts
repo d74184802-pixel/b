@@ -1,6 +1,4 @@
 import { prisma } from "../config/prisma";
-import { applyWinFee } from "../utils/winFee";
-import { calculatePlatformFee } from "./referralCommission.service";
 import { getActiveRoundId } from "./activeRound.service";
 import type { Outcome } from "./resultQueue.service";
 import {
@@ -23,7 +21,6 @@ import {
 import {
   ensureSystemWallet as ensureGameSystemWallet,
   getSystemWalletBalance as getGameSystemWalletBalance,
-  getSystemWalletId,
   listSystemWallets,
 } from "./systemWallet.service";
 
@@ -94,73 +91,6 @@ export const recommendedOutcomeToQueue = (
       ? "SYSTEM_BALANCE_FORCE"
       : "RISK_FALLBACK",
   };
-};
-
-export const applySystemWalletSettlement = async (
-  outcome: Outcome,
-  roundId: string = getActiveRoundId()
-): Promise<number> => {
-  const bets = await fetchCurrentRoundBets(roundId);
-  const minimumReserve = await getMinimumSystemReserve();
-
-  return prisma.$transaction(async (tx) => {
-    const walletId = getSystemWalletId("color");
-    const wallet =
-      (await tx.systemWallet.findUnique({ where: { id: walletId } })) ??
-      (await ensureGameSystemWallet("color"));
-
-    if (bets.length === 0) {
-      return wallet.balance;
-    }
-
-    let houseDelta = 0;
-
-    for (const bet of bets) {
-      const grossWin =
-        bet.type === "COLOR" && bet.color?.toUpperCase() === outcome.color
-          ? bet.amount *
-            (outcome.color === "VIOLET" ? 1.5 : outcome.color === "RED" ? 2 : 2)
-          : bet.type === "NUMBER" && bet.number === outcome.number
-            ? bet.amount * (outcome.color === "VIOLET" ? 4.5 : 9)
-            : 0;
-
-      const platformFee = calculatePlatformFee(bet.amount);
-      const netPayout = grossWin > 0 ? applyWinFee(grossWin).netPayout : 0;
-
-      houseDelta += bet.amount - netPayout - platformFee;
-    }
-
-    const remainingBalance = wallet.balance + houseDelta;
-
-    const totalNetPayout = bets.reduce((sum, bet) => {
-      const grossWin =
-        bet.type === "COLOR" && bet.color?.toUpperCase() === outcome.color
-          ? bet.amount *
-            (outcome.color === "VIOLET" ? 1.5 : outcome.color === "RED" ? 2 : 2)
-          : bet.type === "NUMBER" && bet.number === outcome.number
-            ? bet.amount * (outcome.color === "VIOLET" ? 4.5 : 9)
-            : 0;
-
-      return sum + (grossWin > 0 ? applyWinFee(grossWin).netPayout : 0);
-    }, 0);
-
-    if (remainingBalance < 0) {
-      console.warn(
-        `[color] System wallet would go negative (${remainingBalance}); settling anyway.`
-      );
-    } else if (totalNetPayout > 0 && remainingBalance < minimumReserve) {
-      console.warn(
-        `[color] System wallet below minimum reserve (${remainingBalance}); settling anyway.`
-      );
-    }
-
-    await tx.systemWallet.update({
-      where: { id: wallet.id },
-      data: { balance: { increment: houseDelta } },
-    });
-
-    return remainingBalance;
-  });
 };
 
 export const formatOutcomeRisk = (outcome: RiskEngineResult["outcomes"][number]) => ({

@@ -1,12 +1,10 @@
 import { returnedWinnings } from "../utils/security/wallet";
 import { Bet, Prisma } from "@prisma/client";
-import { prisma } from "../config/prisma";
 import { Outcome } from "./resultQueue.service";
-import { getActiveRoundId } from "./activeRound.service";
-import { distributeReferralCommission } from "./referralCommission.service";
+import { calculatePlatformFee, distributeReferralCommission } from "./referralCommission.service";
 import { GameColor } from "../utils/resultEngine";
 import { applyWinFee } from "../utils/winFee";
-import { creditSystemWallet } from "./systemWallet.service";
+import { adjustSystemWallet } from "./systemWallet.service";
 
 const COLOR_MULTIPLIERS: Record<GameColor, number> = {
   RED: 2,
@@ -44,46 +42,39 @@ export const calculateWinAmount = (
 };
 
 export const settleBetsForOutcome = async (
+  tx: Prisma.TransactionClient,
   outcome: Outcome,
-  roundId: string = getActiveRoundId()
+  roundId: string
 ) => {
-  const where: Prisma.BetWhereInput = {
-    status: "PENDING",
-    ...(roundId ? { roundId } : {}),
-  };
+  await tx.$queryRaw`SELECT id FROM "Bet" WHERE "roundId"=${roundId} AND status='PENDING' ORDER BY id FOR UPDATE`;
+  const pendingBets = await tx.bet.findMany({ where: { roundId, status: "PENDING" } });
+  let delta = 0;
+  for (const bet of pendingBets) {
+    const grossWin = calculateWinAmount(bet, outcome);
+    const { netPayout, fee } = applyWinFee(grossWin);
+    const status = grossWin > 0 ? "WIN" : "LOSS";
 
-  const pendingBets = await prisma.bet.findMany({ where });
+    await tx.bet.update({
+      where: { id: bet.id },
+      data: { status, winAmount: netPayout },
+    });
 
-  if (pendingBets.length === 0) {
-    return { settled: 0 };
-  }
+    await distributeReferralCommission(tx, {
+      id: bet.id,
+      userId: bet.userId,
+      amount: bet.amount,
+    });
 
-  await prisma.$transaction(async (tx) => {
-    for (const bet of pendingBets) {
-      const grossWin = calculateWinAmount(bet, outcome);
-      const { netPayout, fee } = applyWinFee(grossWin);
-      const status = grossWin > 0 ? "WIN" : "LOSS";
-
-      await tx.bet.update({
-        where: { id: bet.id },
-        data: { status, winAmount: netPayout },
+    if (netPayout > 0) {
+      await tx.user.update({
+        where: { id: bet.userId },
+        data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: returnedWinnings(bet.amount, bet.winningsStake, netPayout) } },
       });
 
-      await distributeReferralCommission(tx, {
-        id: bet.id,
-        userId: bet.userId,
-        amount: bet.amount,
-      });
-
-      if (netPayout > 0) {
-        await tx.user.update({
-          where: { id: bet.userId },
-          data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: returnedWinnings(bet.amount, bet.winningsStake, netPayout) } },
-        });
-        await creditSystemWallet(tx, fee, "color");
-      }
     }
-  });
+    delta += bet.amount - netPayout - calculatePlatformFee(bet.amount) + fee;
+  }
+  await adjustSystemWallet(tx, delta, "color");
 
   return { settled: pendingBets.length };
 };
