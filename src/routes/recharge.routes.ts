@@ -11,8 +11,8 @@ import { prisma } from "../config/prisma";
 const router=Router();
 router.use(proofRoutes);
 router.post("/",async(req:AuthRequest,res)=>{
-  const parsed=z.object({amount:z.number().min(100).max(100000).multipleOf(0.01)}).strict().safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({message:"Provide only a valid recharge amount"});
+  const parsed=z.object({amount:z.number().min(250).max(100_000).multipleOf(0.01)}).strict().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({message:"Enter a recharge amount between ₹250 and ₹1,00,000 with up to two decimal places."});
   try { return res.status(201).json(await allocateRecharge(req.user!.userId,parsed.data.amount)); }
   catch(e){ if(e instanceof RechargeError) return res.status(e.status).json({message:e.message}); throw e; }
 });
