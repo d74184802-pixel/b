@@ -16,6 +16,7 @@ import { applyWinFee, roundMoney } from "../../utils/winFee";
 import {
   creditUserBalance,
   debitUserBalance,
+  returnedWinnings,
   WalletOperationError,
 } from "../../utils/security/wallet";
 import { applyGameHouseSettlement } from "../aviator/aviatorHouse.service";
@@ -120,12 +121,12 @@ export async function playInstantGame(input: {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      await debitUserBalance(tx, input.userId, input.body.amount);
+      const debit = await debitUserBalance(tx, input.userId, input.body.amount);
 
       let userBalance = 0;
 
       if (netPayout > 0) {
-        const user = await creditUserBalance(tx, input.userId, netPayout, Math.max(0, netPayout - input.body.amount));
+        const user = await creditUserBalance(tx, input.userId, netPayout, returnedWinnings(input.body.amount, debit.winningsStake, netPayout));
         userBalance = user.balance;
       } else {
         const user = await tx.user.findUniqueOrThrow({
@@ -145,6 +146,7 @@ export async function playInstantGame(input: {
         data: {
           userId: input.userId,
           game: input.game,
+          winningsStake: debit.winningsStake,
           amount: input.body.amount,
           choice,
           outcome,

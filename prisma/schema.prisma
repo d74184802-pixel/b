@@ -176,6 +176,7 @@ model WithdrawalRequest {
 }
 
 model Bet {
+  winningsStake Float?
   id        String   @id @default(cuid())
   userId    String
   type      BetType
@@ -298,6 +299,7 @@ model AviatorRound {
 }
 
 model InstantBet {
+  winningsStake Float?
   id        String          @id @default(cuid())
   userId    String
   game      InstantGameType
@@ -316,6 +318,7 @@ model InstantBet {
 }
 
 model AviatorBet {
+  winningsStake Float?
   id                String    @id @default(cuid())
   userId            String
   roundId           String

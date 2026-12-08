@@ -11,7 +11,7 @@ import { choosePatternResult, loadPatternState, getPatternString } from "../serv
 import { getMinimumSystemReserve } from "../services/riskAnalysis.service";
 import { calculateWinAmount } from "../services/betSettlement.service";
 import { applyWinFee } from "../utils/winFee";
-import { debitUserBalance, WalletOperationError } from "../utils/security/wallet";
+import { debitUserBalance, returnedWinnings, WalletOperationError } from "../utils/security/wallet";
 import { calculatePlatformFee, distributeReferralCommission } from "../services/referralCommission.service";
 import { getSystemWalletId } from "../services/systemWallet.service";
 
@@ -65,9 +65,9 @@ router.post("/:game/bets", betRateLimiter, async (req: AuthRequest, res) => {
       }
       const open = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "TimedColorRound" WHERE id = ${roundId} AND game = ${game} AND status = 'OPEN' AND "startsAt" <= clock_timestamp() AT TIME ZONE 'UTC' AND "endsAt" > (clock_timestamp() AT TIME ZONE 'UTC') + interval '5 seconds'`;
       if (!open.length) throw new WalletOperationError("Round is closed");
-      await debitUserBalance(tx, userId, amount);
+      const debit = await debitUserBalance(tx, userId, amount);
       const selection = typeof choice === "number" ? { type: "NUMBER" as const, number: choice } : { type: "COLOR" as const, color: choice };
-      await tx.bet.create({ data: { id, userId, game, amount, roundId, ...selection } });
+      await tx.bet.create({ data: { id, userId, game, amount, roundId, winningsStake: debit.winningsStake, ...selection } });
     });
     return res.json({ id });
   } catch (error) {
@@ -92,7 +92,7 @@ async function settle(id: string) {
     for (const bet of bets) {
       const { netPayout } = applyWinFee(calculateWinAmount(bet, outcome));
       await tx.bet.update({ where: { id: bet.id }, data: { status: netPayout ? "WIN" : "LOSS", winAmount: netPayout } });
-      if (netPayout) await tx.user.update({ where: { id: bet.userId }, data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: Math.max(0, netPayout - bet.amount) } } });
+      if (netPayout) await tx.user.update({ where: { id: bet.userId }, data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: returnedWinnings(bet.amount, bet.winningsStake, netPayout) } } });
       await distributeReferralCommission(tx, bet, walletGame);
       delta += bet.amount - netPayout - calculatePlatformFee(bet.amount);
     }

@@ -6,6 +6,7 @@ import { applyWinFee, roundMoney } from "../../utils/winFee";
 import {
   creditUserBalance,
   debitUserBalance,
+  returnedWinnings,
   WalletOperationError,
 } from "../../utils/security/wallet";
 import { applyGameHouseSettlement } from "../aviator/aviatorHouse.service";
@@ -72,7 +73,7 @@ async function startBombRound(userId: string, amount: number, targetMultiplier: 
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      await debitUserBalance(tx, userId, amount);
+      const debit = await debitUserBalance(tx, userId, amount);
       const user = await tx.user.findUniqueOrThrow({
         where: { id: userId },
         select: { balance: true },
@@ -82,6 +83,7 @@ async function startBombRound(userId: string, amount: number, targetMultiplier: 
         data: {
           userId,
           game: InstantGameType.BOMB,
+          winningsStake: debit.winningsStake,
           amount,
           choice: { action: "start", targetMultiplier },
           outcome,
@@ -131,7 +133,8 @@ async function settleBombRoundInTx(
 
   let balance = 0;
   if (netPayout > 0) {
-    const user = await creditUserBalance(tx, userId, netPayout, Math.max(0, netPayout - amount));
+    const bet = await tx.instantBet.findUniqueOrThrow({where:{id:betId},select:{winningsStake:true}});
+    const user = await creditUserBalance(tx, userId, netPayout, returnedWinnings(amount, bet.winningsStake, netPayout));
     balance = user.balance;
   } else {
     const user = await tx.user.findUniqueOrThrow({

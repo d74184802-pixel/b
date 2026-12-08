@@ -54,6 +54,7 @@ export const placeBet = async (req: AuthRequest, res: Response) => {
       const bet = await tx.bet.create({
         data: {
           userId,
+          winningsStake: user.winningsStake,
           type,
           color,
           number,

@@ -289,7 +289,7 @@ export const refundPendingBetsForRound = async (roundId: string): Promise<void> 
     for (const bet of pendingBets) {
       await tx.user.update({
         where: { id: bet.userId },
-        data: { balance: { increment: bet.amount } },
+        data: { balance: { increment: bet.amount }, withdrawableWinnings: { increment: bet.winningsStake ?? 0 } },
       });
 
       await tx.aviatorBet.update({

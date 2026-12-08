@@ -1,3 +1,4 @@
+import { returnedWinnings } from "../utils/security/wallet";
 import { Bet, Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { Outcome } from "./resultQueue.service";
@@ -77,7 +78,7 @@ export const settleBetsForOutcome = async (
       if (netPayout > 0) {
         await tx.user.update({
           where: { id: bet.userId },
-          data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: Math.max(0, netPayout - bet.amount) } },
+          data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: returnedWinnings(bet.amount, bet.winningsStake, netPayout) } },
         });
         await creditSystemWallet(tx, fee, "color");
       }
