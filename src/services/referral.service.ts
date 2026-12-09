@@ -90,21 +90,25 @@ export const getUserTotalPlayedAmount = async (userId: string): Promise<number> 
   return (colorBets._sum.amount ?? 0) + (aviatorBets._sum.amount ?? 0);
 };
 
-export const hasMetWithdrawalPlayRequirement = async (
-  userId: string
-): Promise<boolean> => {
-  const totalPlayed = await getUserTotalPlayedAmount(userId);
-  return totalPlayed >= MIN_PLAY_AMOUNT_FOR_WITHDRAWAL;
-};
+const MIN_WITHDRAWAL_RECHARGE = 250;
 
 export const getWithdrawalPlayRequirement = async (userId: string) => {
-  const totalPlayed = await getUserTotalPlayedAmount(userId);
+  const [totalPlayed, recharge, user] = await Promise.all([
+    getUserTotalPlayedAmount(userId),
+    prisma.addMoneyRequest.findFirst({
+      where: { userId, status: "APPROVED", amount: { gte: MIN_WITHDRAWAL_RECHARGE } },
+      select: { id: true },
+    }),
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { withdrawableWinnings: true } }),
+  ]);
 
   return {
-    withdrawableWinnings: (await prisma.user.findUniqueOrThrow({where:{id:userId},select:{withdrawableWinnings:true}})).withdrawableWinnings,
+    withdrawableWinnings: user.withdrawableWinnings,
+    minRechargeAmount: MIN_WITHDRAWAL_RECHARGE,
+    hasQualifyingRecharge: Boolean(recharge),
     minPlayAmount: MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
     totalPlayed,
-    isEligible: totalPlayed >= MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
+    isEligible: Boolean(recharge) && totalPlayed >= MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
   };
 };
 

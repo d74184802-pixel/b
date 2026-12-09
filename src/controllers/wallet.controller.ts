@@ -11,7 +11,6 @@ import {
 import { logAudit } from "../services/audit.service";
 import {
   getWithdrawalPlayRequirement,
-  hasMetWithdrawalPlayRequirement,
   MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
 } from "../services/referral.service";
 
@@ -172,9 +171,14 @@ export const createWithdrawalRequest = async (
       });
     }
 
-    const hasPlayedEnough = await hasMetWithdrawalPlayRequirement(userId);
+    const requirements = await getWithdrawalPlayRequirement(userId);
+    if (!requirements.hasQualifyingRecharge) {
+      return res.status(400).json({
+        message: `Complete a recharge of at least ₹${requirements.minRechargeAmount} before withdrawing.`,
+      });
+    }
 
-    if (!hasPlayedEnough) {
+    if (!requirements.isEligible) {
       return res.status(400).json({
         message: `You must play at least ₹${MIN_PLAY_AMOUNT_FOR_WITHDRAWAL} before withdrawing.`,
       });
