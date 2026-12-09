@@ -1,3 +1,4 @@
+import { setWalletMovement } from "./walletMovement.service";
 import { Prisma, Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import {
@@ -160,6 +161,7 @@ export async function payFirstDepositReferral(
     data: { referralRewardPending: false },
   });
   if (!claim.count) return;
+  await setWalletMovement(tx, "FIRST_DEPOSIT_REFERRAL_REWARD", depositId);
   await tx.user.update({
     where: { id: referrerId },
     data: { balance: { increment: REFERRAL_REFERRER_BONUS } },

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setWalletMovement } from "../walletMovement.service";
 import { InstantGameType } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { emitWalletBalanceUpdate } from "../../socket/aviatorSocket";
@@ -73,6 +75,8 @@ async function startBombRound(userId: string, amount: number, targetMultiplier: 
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      const movementReference = randomUUID();
+      await setWalletMovement(tx, "BOMB_STAKE", movementReference);
       const debit = await debitUserBalance(tx, userId, amount);
       const user = await tx.user.findUniqueOrThrow({
         where: { id: userId },
@@ -81,6 +85,7 @@ async function startBombRound(userId: string, amount: number, targetMultiplier: 
 
       const bet = await tx.instantBet.create({
         data: {
+          id: movementReference,
           userId,
           game: InstantGameType.BOMB,
           winningsStake: debit.winningsStake,
@@ -134,6 +139,7 @@ async function settleBombRoundInTx(
   let balance = 0;
   if (netPayout > 0) {
     const bet = await tx.instantBet.findUniqueOrThrow({where:{id:betId},select:{winningsStake:true}});
+    await setWalletMovement(tx, "BOMB_PAYOUT", betId);
     const user = await creditUserBalance(tx, userId, netPayout, returnedWinnings(amount, bet.winningsStake, netPayout));
     balance = user.balance;
   } else {

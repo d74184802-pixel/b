@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setWalletMovement } from "../services/walletMovement.service";
 import { Response } from "express";
 import { Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
@@ -178,6 +180,8 @@ export const createTransfer = async (req: AuthRequest, res: Response) => {
     }
 
     const transfer = await prisma.$transaction(async (tx) => {
+      const movementReference = randomUUID();
+      await setWalletMovement(tx, "TRANSFER", movementReference);
       const [updatedFrom, updatedTo] = await Promise.all([
         tx.user.update({
           where: { id: fromUserId },
@@ -193,6 +197,7 @@ export const createTransfer = async (req: AuthRequest, res: Response) => {
 
       const record = await tx.transfer.create({
         data: {
+          id: movementReference,
           fromUserId,
           toUserId,
           amount,

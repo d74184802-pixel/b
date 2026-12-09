@@ -1,3 +1,4 @@
+import { setWalletMovement } from "./walletMovement.service";
 import { returnedWinnings } from "../utils/security/wallet";
 import { Bet, Prisma } from "@prisma/client";
 import { Outcome } from "./resultQueue.service";
@@ -66,6 +67,7 @@ export const settleBetsForOutcome = async (
     });
 
     if (netPayout > 0) {
+      await setWalletMovement(tx, "FAST_PARITY_PAYOUT", bet.id);
       await tx.user.update({
         where: { id: bet.userId },
         data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: returnedWinnings(bet.amount, bet.winningsStake, netPayout) } },

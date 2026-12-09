@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setWalletMovement } from "../walletMovement.service";
 import { InstantGameType, Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { emitWalletBalanceUpdate } from "../../socket/aviatorSocket";
@@ -121,11 +123,14 @@ export async function playInstantGame(input: {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      const movementReference = randomUUID();
+      await setWalletMovement(tx, `${input.game}_STAKE`, movementReference);
       const debit = await debitUserBalance(tx, input.userId, input.body.amount);
 
       let userBalance = 0;
 
       if (netPayout > 0) {
+        await setWalletMovement(tx, `${input.game}_PAYOUT`, movementReference);
         const user = await creditUserBalance(tx, input.userId, netPayout, returnedWinnings(input.body.amount, debit.winningsStake, netPayout));
         userBalance = user.balance;
       } else {
@@ -144,6 +149,7 @@ export async function playInstantGame(input: {
 
       const bet = await tx.instantBet.create({
         data: {
+          id: movementReference,
           userId: input.userId,
           game: input.game,
           winningsStake: debit.winningsStake,

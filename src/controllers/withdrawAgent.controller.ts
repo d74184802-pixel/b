@@ -1,3 +1,4 @@
+import { setWalletMovement } from "../services/walletMovement.service";
 import { payAgentCommission, InsufficientCommissionFunds } from "../services/agentCommission.service";
 import { Response, NextFunction } from "express";
 import { Role } from "@prisma/client";
@@ -116,6 +117,7 @@ export const approveWithdrawalRequest = async (
         throw new Error("REQUEST_ALREADY_PROCESSED");
       }
 
+      await setWalletMovement(tx, "WITHDRAWAL_AGENT_REIMBURSEMENT", requestId);
       await tx.user.update({
         where: { id: agentId },
         data: { balance: { increment: request.amount } },
@@ -209,6 +211,7 @@ export const rejectWithdrawalRequest = async (
         where: { id: requestId },
       });
 
+      await setWalletMovement(tx, "WITHDRAWAL_REFUND", requestId);
       await tx.user.update({
         where: { id: current.userId },
         data: { balance: { increment: current.amount }, withdrawableWinnings: { increment: current.winningsDebited } },

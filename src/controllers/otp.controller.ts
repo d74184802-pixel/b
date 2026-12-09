@@ -1,3 +1,4 @@
+import { setWalletMovement } from "../services/walletMovement.service";
 import { deliverToken } from "../utils/security/browserSession";
 import { Response } from "express";
 import bcrypt from "bcrypt";
@@ -182,6 +183,7 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
     const userReferralCode = await generateUniqueReferralCode();
 
     const user = await prisma.$transaction(async (tx) => {
+      if (referredById) await setWalletMovement(tx, "SIGNUP_REFERRAL_REWARD", referredById);
       const created = await tx.user.create({
         data: {
           name,

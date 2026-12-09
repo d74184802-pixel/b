@@ -1,3 +1,4 @@
+import { setWalletMovement } from "./walletMovement.service";
 import { Prisma } from "@prisma/client";
 
 export const treasuryWalletId = "system-treasury";
@@ -20,6 +21,7 @@ export async function payAgentCommission(
   });
   if (!debit.count) throw new InsufficientCommissionFunds("System wallet has insufficient commission funds");
 
+  await setWalletMovement(tx, `${recipient.kind.toUpperCase()}_COMMISSION`, requestId);
   if (recipient.kind === "Recharge") {
     await tx.agent.update({ where: { id: recipient.agentId }, data: { currentBalance: { increment: amount } } });
   } else {

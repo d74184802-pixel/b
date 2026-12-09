@@ -1,3 +1,4 @@
+import { setWalletMovement } from "../services/walletMovement.service";
 import { maskPhone } from "../utils/maskPhone";
 import { Router } from "express";
 import { createHash } from "node:crypto";
@@ -65,6 +66,7 @@ router.post("/:game/bets", betRateLimiter, async (req: AuthRequest, res) => {
       }
       const open = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "TimedColorRound" WHERE id = ${roundId} AND game = ${game} AND status = 'OPEN' AND "startsAt" <= clock_timestamp() AT TIME ZONE 'UTC' AND "endsAt" > (clock_timestamp() AT TIME ZONE 'UTC') + interval '5 seconds'`;
       if (!open.length) throw new WalletOperationError("Round is closed");
+      await setWalletMovement(tx, `${game}_STAKE`, id);
       const debit = await debitUserBalance(tx, userId, amount);
       const selection = typeof choice === "number" ? { type: "NUMBER" as const, number: choice } : { type: "COLOR" as const, color: choice };
       await tx.bet.create({ data: { id, userId, game, amount, roundId, winningsStake: debit.winningsStake, ...selection } });
@@ -92,7 +94,16 @@ async function settle(id: string) {
     for (const bet of bets) {
       const { netPayout } = applyWinFee(calculateWinAmount(bet, outcome));
       await tx.bet.update({ where: { id: bet.id }, data: { status: netPayout ? "WIN" : "LOSS", winAmount: netPayout } });
-      if (netPayout) await tx.user.update({ where: { id: bet.userId }, data: { balance: { increment: netPayout }, withdrawableWinnings: { increment: returnedWinnings(bet.amount, bet.winningsStake, netPayout) } } });
+      if (netPayout) {
+        await setWalletMovement(tx, `${round.game}_PAYOUT`, bet.id);
+        await tx.user.update({
+          where: { id: bet.userId },
+          data: {
+            balance: { increment: netPayout },
+            withdrawableWinnings: { increment: returnedWinnings(bet.amount, bet.winningsStake, netPayout) },
+          },
+        });
+      }
       await distributeReferralCommission(tx, bet, walletGame);
       delta += bet.amount - netPayout - calculatePlatformFee(bet.amount);
     }

@@ -1,3 +1,4 @@
+import { setWalletMovement } from "./walletMovement.service";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { creditSystemWallet, type SystemWalletGame } from "./systemWallet.service";
@@ -112,6 +113,7 @@ export async function distributeReferralCommission(
     const referrerId = uplines[index];
 
     if (amount > 0 && referrerId) {
+      await setWalletMovement(tx, "REFERRAL_COMMISSION", betId);
       await tx.user.update({
         where: { id: referrerId },
         data: { balance: { increment: amount } },

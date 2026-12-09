@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setWalletMovement } from "../services/walletMovement.service";
 import { Response } from "express";
 import { Role } from "@prisma/client";
 import { z } from "zod";
@@ -183,6 +185,8 @@ export const createWithdrawalRequest = async (
       if (await tx.withdrawalRequest.count({where:{userId,status:"PENDING"}})) {
         throw new WalletOperationError("You already have a pending withdrawal request");
       }
+      const movementReference = randomUUID();
+      await setWalletMovement(tx, "WITHDRAWAL_RESERVED", movementReference);
       const reserved = await tx.user.updateMany({
         where: { id: userId, withdrawableWinnings: { gte: amount }, balance: { gte: amount } },
         data: { withdrawableWinnings: { decrement: amount }, balance: { decrement: amount } },
@@ -192,6 +196,7 @@ export const createWithdrawalRequest = async (
 
       return tx.withdrawalRequest.create({
         data: {
+          id: movementReference,
           userId,
           balanceAfter: debited.balance,
           winningsDebited: amount,

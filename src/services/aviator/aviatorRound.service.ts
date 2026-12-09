@@ -1,3 +1,4 @@
+import { setWalletMovement } from "../walletMovement.service";
 import type { AviatorRound } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import {
@@ -287,6 +288,7 @@ export const refundPendingBetsForRound = async (roundId: string): Promise<void> 
     });
 
     for (const bet of pendingBets) {
+      await setWalletMovement(tx, "AVIATOR_REFUND", bet.id);
       await tx.user.update({
         where: { id: bet.userId },
         data: { balance: { increment: bet.amount }, withdrawableWinnings: { increment: bet.winningsStake ?? 0 } },

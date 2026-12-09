@@ -384,3 +384,19 @@ model LifafaClaim {
   lifafa Lifafa @relation(fields:[lifafaId],references:[id])
   @@id([lifafaId,userId])
 }
+
+model WalletMovement {
+  id             BigInt   @id @default(autoincrement())
+  walletType     String
+  walletId       String
+  occurredAt     DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  source         String
+  reference      String?
+  balanceBefore  Decimal  @db.Decimal
+  balanceAfter   Decimal  @db.Decimal
+  winningsBefore Decimal  @db.Decimal
+  winningsAfter  Decimal  @db.Decimal
+
+  @@index([walletType, walletId, id])
+  @@unique([walletType, walletId, source, reference], map: "WalletMovement_operation_key")
+}

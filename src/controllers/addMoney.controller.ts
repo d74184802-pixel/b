@@ -1,3 +1,4 @@
+import { setWalletMovement } from "../services/walletMovement.service";
 import {proofLink} from "../utils/agentPendingPayload";
 import { payAgentCommission, InsufficientCommissionFunds } from "../services/agentCommission.service";
 import { Response, NextFunction } from "express";
@@ -227,6 +228,7 @@ export const approveAddMoneyRequest = async (
           throw new Error("REQUEST_ALREADY_PROCESSED");
         }
 
+        await setWalletMovement(tx, "RECHARGE", request.id);
         const debit = await tx.agent.updateMany({
           where: {
             id: agent.id,

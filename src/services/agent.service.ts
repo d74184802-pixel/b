@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setWalletMovement } from "./walletMovement.service";
 import { Agent, Prisma, Role, User } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { isAgentUserOnline } from "./agentPresence.service";
@@ -44,10 +46,14 @@ const syncAgentFloatFromUserIfNeeded = async (
     return agent;
   }
 
-  return tx.agent.update({
-    where: { id: agent.id },
-    data: { currentBalance: user.balance },
-  });
+  const syncFloat = async (client: Prisma.TransactionClient) => {
+    await setWalletMovement(client, "AGENT_FLOAT_SYNC", randomUUID());
+    return client.agent.update({
+      where: { id: agent.id },
+      data: { currentBalance: user.balance },
+    });
+  };
+  return tx === prisma ? prisma.$transaction(syncFloat) : syncFloat(tx);
 };
 
 export const ensureAgentProfileForUser = async (

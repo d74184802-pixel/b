@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setWalletMovement } from "../services/walletMovement.service";
 import { Response } from "express";
 import { prisma } from "../config/prisma";
 import { getBotBetsForRound } from "../services/botBets.service";
@@ -49,10 +51,13 @@ export const placeBet = async (req: AuthRequest, res: Response) => {
     const { type, color, number, amount, roundId } = secureBet;
 
     const result = await prisma.$transaction(async (tx) => {
+      const movementReference = randomUUID();
+      await setWalletMovement(tx, "FAST_PARITY_STAKE", movementReference);
       const user = await debitUserBalance(tx, userId, amount);
 
       const bet = await tx.bet.create({
         data: {
+          id: movementReference,
           userId,
           winningsStake: user.winningsStake,
           type,

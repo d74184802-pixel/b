@@ -1,3 +1,4 @@
+import { setWalletMovement } from "../services/walletMovement.service";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
@@ -76,6 +77,7 @@ lifafa.post("/:id/claim",async(req:AuthRequest,res,next)=>{
       const rows=await tx.$queryRaw<{share:number}[]>`UPDATE "Lifafa" SET claimed=claimed+1 WHERE id=${id} AND "cancelledAt" IS NULL AND claimed<slots AND "expiresAt">clock_timestamp() AT TIME ZONE 'UTC' RETURNING (paise/slots) AS share`;
       if(!rows.length)throw new Conflict("Lifafa is no longer available.");
       const amount=rows[0].share/100;
+      await setWalletMovement(tx, "LIFAFA_CLAIM", id);
       const wallet=await creditUserBalance(tx,userId,amount);
       await tx.lifafaClaim.create({data:{lifafaId:id,userId,amount,balanceAfter:wallet.balance}});
       await tx.auditLog.create({data:{userId,action:"Lifafa claimed",resource:id,metadata:JSON.stringify({amount,balanceAfter:wallet.balance})}});

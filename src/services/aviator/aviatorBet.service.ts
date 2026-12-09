@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setWalletMovement } from "../walletMovement.service";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import {
@@ -139,11 +141,14 @@ export const placeAviatorBet = async (input: {
         });
       }
 
+      const movementReference = randomUUID();
+      await setWalletMovement(tx, "AVIATOR_STAKE", movementReference);
       const user = await debitUserBalance(tx, input.userId, input.amount);
 
       const bet = await tx.aviatorBet.create({
         include: { user: { select: { phone: true } } },
         data: {
+          id: movementReference,
           winningsStake: user.winningsStake,
           userId: input.userId,
           roundId: input.roundId,
@@ -295,6 +300,7 @@ export const cashOutAviatorBet = async (input: {
         throw new AviatorBetError("Bet already settled");
       }
 
+      await setWalletMovement(tx, "AVIATOR_PAYOUT", bet.id);
       const user = await creditUserBalance(tx, input.userId, payout, returnedWinnings(bet.amount, bet.winningsStake, payout));
 
       await applyAviatorHouseSettlement(tx, {
