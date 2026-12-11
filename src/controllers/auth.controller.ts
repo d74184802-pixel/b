@@ -1,3 +1,4 @@
+import { assignedSuperAdmin, verifySuperPasscode } from "../services/superAdmin.service";
 import { setWalletMovement } from "../services/walletMovement.service";
 import { deliverToken, clearBrowserSession } from "../utils/security/browserSession";
 import { Request, Response } from "express";
@@ -286,7 +287,8 @@ export const verifyAdminPasscodeHandler = async (
       });
     }
 
-    const isValid = await verifyAdminPasscode(parsed.data.passcode);
+    const elevated = await assignedSuperAdmin(req.user.userId);
+    const isValid = elevated ? verifySuperPasscode(parsed.data.passcode) : await verifyAdminPasscode(parsed.data.passcode);
 
     if (!isValid) {
       await logLoginAttempt(req, "admin-passcode", false, req.user.userId);
@@ -302,6 +304,7 @@ export const verifyAdminPasscodeHandler = async (
     }
 
     const token = await reissueAdminVerifiedToken({
+      superVerified: elevated,
       userId: user.id,
       role: user.role,
     });

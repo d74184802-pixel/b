@@ -45,6 +45,7 @@ export const authMiddleware = async (
       userId: session.user.userId,
       role: session.user.role,
       tokenVersion: decoded.tokenVersion,
+      superVerified: decoded.superVerified === true,
       adminVerified: session.user.adminVerified,
     };
 
@@ -82,6 +83,7 @@ export const aviatorAuthMiddleware = async (
       userId: session.user.userId,
       role: session.user.role,
       tokenVersion: decoded.tokenVersion,
+      superVerified: decoded.superVerified === true,
       adminVerified: session.user.adminVerified,
     };
 
@@ -116,6 +118,7 @@ export const optionalAuthMiddleware = async (
       userId: session.user.userId,
       role: session.user.role,
       tokenVersion: decoded.tokenVersion,
+      superVerified: decoded.superVerified === true,
       adminVerified: session.user.adminVerified,
     };
     next();

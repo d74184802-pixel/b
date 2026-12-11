@@ -38,6 +38,7 @@ export async function issueUserAccessToken(input: {
 
 /** Admin 2FA: new JWT with same session version (does not kick other devices mid-flow). */
 export async function reissueAdminVerifiedToken(input: {
+  superVerified?: boolean;
   userId: string;
   role: Role;
 }): Promise<string | null> {
@@ -55,6 +56,7 @@ export async function reissueAdminVerifiedToken(input: {
     role: input.role,
     tokenVersion: user.tokenVersion,
     adminVerified: true,
+    superVerified: input.superVerified === true,
   });
 }
 

@@ -7,6 +7,7 @@ export type JwtPayload = {
   role: Role;
   tokenVersion: number;
   adminVerified?: boolean;
+  superVerified?: boolean;
 };
 
 export const signAccessToken = (payload: JwtPayload): string => {
@@ -61,6 +62,7 @@ export const verifyAccessToken = (token: string, socketTicket = false): JwtPaylo
     role: decoded.role as Role,
     tokenVersion: decoded.tokenVersion,
     adminVerified,
+    superVerified: decoded.superVerified === true,
   };
 };
 

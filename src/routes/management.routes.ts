@@ -7,7 +7,10 @@ import { instantGameToWallet, getSystemWalletId, SYSTEM_WALLET_GAMES } from "../
 
 import { paymentHistory } from "./paymentHistory.routes";
 import { lifafaAdmin } from "./lifafa.routes";
+import { superConsole, isSuperSession } from "./superConsole.routes";
 const router = Router();
+router.get("/permissions", async (req: AuthRequest,res) => res.json({superAdmin:await isSuperSession(req)}));
+router.use("/super",superConsole);
 router.use("/payment-history",paymentHistory);
 router.use("/lifafa",lifafaAdmin);
 import { treasuryWalletId as treasury } from "../services/agentCommission.service";
