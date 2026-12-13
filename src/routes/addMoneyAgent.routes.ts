@@ -1,3 +1,4 @@
+import { agentCommissionHistory } from "../controllers/agentCommissionHistory.controller";
 import paymentSettings from "./paymentSettings.routes";
 import { Router } from "express";
 import {
@@ -14,6 +15,7 @@ const router = Router();
 
 router.use(authMiddleware, addMoneyAgentMiddleware);
 
+router.get("/commissions", agentCommissionHistory("Recharge"));
 router.get("/dashboard", getAgentDashboard);
 router.get("/pending-requests", getAgentPendingRequests);
 router.post("/approve-request", approveAddMoneyRequest);
