@@ -13,12 +13,12 @@ describe("referral signup bonus", () => {
     expect(REFERRAL_SIGNUP_BONUS).toBe(20);
   });
 
-  it("offers the referrer 200 and reports the configured rewards in both plans", () => {
-    expect(REFERRAL_REFERRER_BONUS).toBe(200);
+  it("offers the referrer 150 and reports the configured rewards in both plans", () => {
+    expect(REFERRAL_REFERRER_BONUS).toBe(150);
     expect(REFERRAL_SIGNUP_PLAN.signupBonus).toBe(20);
-    expect(REFERRAL_REFERRER_PLAN.referrerBonus).toBe(200);
+    expect(REFERRAL_REFERRER_PLAN.referrerBonus).toBe(150);
     expect(REFERRAL_SIGNUP_PLAN.description).toContain("₹20");
-    expect(REFERRAL_REFERRER_PLAN.description).toContain("₹200");
+    expect(REFERRAL_REFERRER_PLAN.description).toContain("₹150");
   });
 
   it("grants 0 without referral", () => {
