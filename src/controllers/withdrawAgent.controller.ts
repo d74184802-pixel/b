@@ -9,7 +9,7 @@ const rejectWithdrawalSchema = z.object({
   reason: z.string().min(1, "Rejection reason is required"),
 });
 
-const TERMINAL_STATUSES = new Set(["APPROVED", "REJECTED"]);
+const TERMINAL_STATUSES = new Set(["APPROVED", "REJECTED", "CANCELLED"]);
 
 const getRequestId = (value: string | string[] | undefined): string | null => {
   if (typeof value === "string" && value.length > 0) {

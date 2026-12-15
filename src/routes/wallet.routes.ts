@@ -1,6 +1,7 @@
 import rechargeRoutes from "./recharge.routes";
 import { Router } from "express";
 import {
+  cancelWithdrawalRequest,
   createWithdrawalRequest,
   getWalletTransactions,
   getWithdrawalHistory,
@@ -21,6 +22,7 @@ router.use(authMiddleware);
 router.get("/withdraw-agents", getWithdrawAgents);
 router.get("/transactions", getWalletTransactions);
 router.get("/withdrawal-history", getWithdrawalHistory);
+router.put("/withdraw/:id/cancel", cancelWithdrawalRequest);
 router.use("/add-money-request", rechargeRoutes);
 router.get("/add-money-history", getAddMoneyHistory);
 router.post(

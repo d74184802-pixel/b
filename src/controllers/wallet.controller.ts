@@ -44,7 +44,7 @@ function mapWithdrawalStatus(status: string): WalletTransactionRecord["status"] 
     return "pending";
   }
 
-  if (status === "REJECTED") {
+  if (status === "REJECTED" || status === "CANCELLED") {
     return "failed";
   }
 
@@ -243,6 +243,43 @@ export const createWithdrawalRequest = async (
   }
 };
 
+export const cancelWithdrawalRequest = async (req: AuthRequest, res: Response) => {
+  const userId = req.user?.userId;
+  if (!userId) return res.status(401).json({ message: "Unauthorized" });
+  const id = req.params.id;
+  if (typeof id !== "string" || !id) return res.status(400).json({ message: "Invalid request ID" });
+
+  try {
+    const wallet = await prisma.$transaction(async (tx) => {
+      // Approval and rejection compete for this same pending row.
+      const [request] = await tx.withdrawalRequest.updateManyAndReturn({
+        where: { id, userId, status: "PENDING", paymentConfirmed: false },
+        data: { status: "CANCELLED" },
+        select: { amount: true, winningsDebited: true },
+      });
+      if (!request) return null;
+
+      await setWalletMovement(tx, "WITHDRAWAL_REFUND", id);
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: {
+          balance: { increment: request.amount },
+          withdrawableWinnings: { increment: request.winningsDebited },
+        },
+        select: { balance: true },
+      });
+      await tx.auditLog.create({
+        data: { userId, action: "WITHDRAWAL_CANCELLED", resource: id, metadata: JSON.stringify(request) },
+      });
+      return updated;
+    });
+    if (!wallet) return res.status(409).json({ message: "This withdrawal is no longer pending." });
+    return res.json(wallet);
+  } catch {
+    return res.status(500).json({ message: "Unable to cancel withdrawal. Check Records and try again." });
+  }
+};
+
 export const getWithdrawalHistory = async (req: AuthRequest, res: Response) => {
   const userId = req.user?.userId;
   if (!userId) return res.status(401).json({ message: "Unauthorized" });
@@ -251,7 +288,7 @@ export const getWithdrawalHistory = async (req: AuthRequest, res: Response) => {
       where: { userId },
       orderBy: { createdAt: "desc" },
       take: 100,
-      select: { id: true, amount: true, status: true, upiId: true, rejectionReason: true, createdAt: true, withdrawalAgent: { select: { name: true } } },
+      select: { id: true, amount: true, status: true, paymentConfirmed: true, upiId: true, rejectionReason: true, createdAt: true, withdrawalAgent: { select: { name: true } } },
     });
     return res.json(records.map(({ withdrawalAgent, ...record }) => ({ ...record, agentName: withdrawalAgent?.name ?? null })));
   } catch {
@@ -370,14 +407,14 @@ export const getWalletTransactions = async (req: AuthRequest, res: Response) => 
       records.push({
         id: `wdr_${withdrawal.id}`,
         type: "withdrawal",
-        title: "Withdrawal request",
+        title: withdrawal.status === "CANCELLED" ? "Withdrawal cancelled" : "Withdrawal request",
         amount: -withdrawal.amount,
         status: mapWithdrawalStatus(withdrawal.status),
         createdAt: withdrawal.createdAt,
         reference: withdrawal.id.slice(-8).toUpperCase(),
       });
 
-      if (withdrawal.status === "REJECTED") {
+      if (withdrawal.status === "REJECTED" || withdrawal.status === "CANCELLED") {
         records.push({
           id: `wdr_refund_${withdrawal.id}`,
           type: "bonus",
