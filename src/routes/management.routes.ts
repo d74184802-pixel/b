@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { adminAgentCommissions } from "../controllers/agentCommissionHistory.controller";
 import { InstantGameType, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../config/prisma";
@@ -9,6 +10,7 @@ import { paymentHistory } from "./paymentHistory.routes";
 import { lifafaAdmin } from "./lifafa.routes";
 import { superConsole, isSuperSession } from "./superConsole.routes";
 const router = Router();
+router.get("/agent-commissions", adminAgentCommissions);
 router.get("/permissions", async (req: AuthRequest,res) => res.json({superAdmin:await isSuperSession(req)}));
 router.use("/super",superConsole);
 router.use("/payment-history",paymentHistory);
