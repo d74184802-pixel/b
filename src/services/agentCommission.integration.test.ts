@@ -46,6 +46,16 @@ it.skipIf(!url)("pays each confirmed agent once and rolls back an unfunded appro
     expect((await Promise.all([withdraw(withdrawal.id), withdraw(withdrawal.id)])).sort()).toEqual([200, 400]);
     expect((await treasury()).balance).toBe(0);
     const unfunded = await prisma.withdrawalRequest.create({ data: withdrawalData });
+    const newer = await prisma.withdrawalRequest.create({
+      data: { ...withdrawalData, createdAt: new Date(unfunded.createdAt.getTime() + 86400000) },
+    });
+    const blocked = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await approveWithdrawalRequest(
+      { params: { id: newer.id }, user: { userId: payer.id } } as unknown as AuthRequest,
+      blocked as unknown as Response,
+    );
+    expect(blocked.status).toHaveBeenCalledWith(409);
+    expect(blocked.json).toHaveBeenCalledWith({ message: "Approve your oldest pending withdrawal first." });
     expect(await withdraw(unfunded.id)).toBe(409);
     expect((await prisma.withdrawalRequest.findUniqueOrThrow({ where: { id: unfunded.id } })).status).toBe("PENDING");
     expect((await prisma.user.findUniqueOrThrow({ where: { id: payer.id } })).balance).toBe(512.5);

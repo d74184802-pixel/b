@@ -58,7 +58,7 @@ export const getAssignedWithdrawals = async (
 
     const requests = await prisma.withdrawalRequest.findMany({
       where: { withdrawalAgentId: agentId },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       include: {
         user: {
           select: { id: true, name: true, phone: true },
@@ -101,6 +101,16 @@ export const approveWithdrawalRequest = async (
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Wait for the queue head, never skip a locked payout that could roll back.
+      const [oldest] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "WithdrawalRequest"
+        WHERE "withdrawalAgentId" = ${agentId} AND status = 'PENDING'
+        ORDER BY "createdAt" ASC, id ASC
+        LIMIT 1 FOR UPDATE
+      `;
+      if (!oldest) throw new Error("REQUEST_ALREADY_PROCESSED");
+      if (oldest.id !== requestId) return null;
+
       const claim = await tx.withdrawalRequest.updateMany({
         where: {
           id: requestId,
@@ -137,6 +147,9 @@ export const approveWithdrawalRequest = async (
       });
     });
 
+    if (!updated) {
+      return res.status(409).json({ message: "Approve your oldest pending withdrawal first." });
+    }
     return res.json({
       message: "Withdrawal approved",
       withdrawal: updated,
