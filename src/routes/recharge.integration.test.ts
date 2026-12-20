@@ -113,17 +113,22 @@ it.skipIf(!url)("submits an authenticated withdrawal without OTP and debits once
   }});
   const user=await create("withdraw_customer","USER");
   const agent=await create("withdraw_agent","WITHDRAW_AGENT");
+  await db.user.update({where:{id:user.id},data:{withdrawableWinnings:1000}});
+  const seller=await db.agent.create({data:{name:"withdraw_fixture",phone:"withdraw_fixture",upiId:"fixture@upi"}});
+  await db.addMoneyRequest.create({data:{userId:user.id,agentId:seller.id,requestId:"withdraw_fixture",amount:500,status:"APPROVED"}});
   await db.bet.create({data:{userId:user.id,type:"NUMBER",number:1,amount:200,roundId:"fixture",status:"LOST"}});
   const app=express();app.use(express.json());app.use("/wallet",wallet);
   const server=app.listen(0,"127.0.0.1");await new Promise<void>(ok=>server.once("listening",ok));
   const endpoint="http://127.0.0.1:"+(server.address() as AddressInfo).port+"/wallet/withdraw";
   const token=signAccessToken({userId:user.id,role:user.role,tokenVersion:user.tokenVersion});
   const send=(amount:number,auth=true)=>fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(auth?{Authorization:"Bearer "+token}:{})},
-    body:JSON.stringify({amount,withdrawalAgentId:agent.id,upiId:"fixture@upi"})});
+    body:JSON.stringify({amount,upiId:"fixture@upi"})});
   try {
     expect((await send(500,false)).status).toBe(401);
     expect((await send(2000)).status).toBe(400);
-    expect((await send(500)).status).toBe(201);
+    const submitted=await send(500);
+    expect(submitted.status).toBe(201);
+    expect((await submitted.json()).withdrawal.withdrawalAgentId).toBe(agent.id);
     expect((await send(500)).status).toBe(409);
     expect((await db.user.findUniqueOrThrow({where:{id:user.id}})).balance).toBe(500);
     expect(await db.withdrawalRequest.count({where:{userId:user.id,status:"PENDING"}})).toBe(1);

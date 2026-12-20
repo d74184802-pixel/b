@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { selectWithdrawalAgent } from "../services/withdrawalAssignment.service";
 import { setWalletMovement } from "../services/walletMovement.service";
 import { Response } from "express";
 import { Role } from "@prisma/client";
@@ -77,7 +78,6 @@ const createWithdrawalSchema = z
     amount: z.coerce
       .number()
       .min(MIN_WITHDRAWAL_AMOUNT, `Minimum withdrawal amount is ${MIN_WITHDRAWAL_AMOUNT}`),
-    withdrawalAgentId: z.string().min(1, "withdrawalAgentId is required"),
     upiId: z.string().trim().min(1, "upiId is required"),
     accountHolderName: z.string().trim().optional(),
     accountNumber: z.string().trim().optional(),
@@ -148,28 +148,12 @@ export const createWithdrawalRequest = async (
 
     const {
       amount,
-      withdrawalAgentId,
       upiId,
       accountHolderName,
       accountNumber,
       ifscCode,
       bankName,
     } = parsed.data;
-
-    const agent = await prisma.user.findUnique({
-      where: { id: withdrawalAgentId },
-      select: { id: true, role: true },
-    });
-
-    if (!agent) {
-      return res.status(404).json({ message: "Withdrawal agent not found" });
-    }
-
-    if (agent.role !== Role.WITHDRAW_AGENT) {
-      return res.status(400).json({
-        message: "Selected user is not a withdrawal agent",
-      });
-    }
 
     const requirements = await getWithdrawalPlayRequirement(userId);
     if (!requirements.hasQualifyingRecharge) {
@@ -197,6 +181,10 @@ export const createWithdrawalRequest = async (
       });
       if (!reserved.count) throw new WalletOperationError("Amount exceeds available game winnings");
       const debited = await tx.user.findUniqueOrThrow({where:{id:userId},select:{balance:true}});
+      const withdrawalAgentId = await selectWithdrawalAgent(tx, userId);
+      if (!withdrawalAgentId) {
+        throw new WalletOperationError("No withdrawal agent is available. Please try again later.");
+      }
 
       return tx.withdrawalRequest.create({
         data: {
@@ -227,7 +215,7 @@ export const createWithdrawalRequest = async (
       role: userRole,
       action: "WITHDRAWAL_REQUEST_CREATED",
       resource: withdrawal.id,
-      metadata: { amount, withdrawalAgentId },
+      metadata: { amount, withdrawalAgentId: withdrawal.withdrawalAgentId },
     });
 
     return res.status(201).json({
