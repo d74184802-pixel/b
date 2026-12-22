@@ -11,7 +11,8 @@ import {outstanding,RechargeError} from "../services/recharge.service";
 const router=Router();
 export const paymentAdmin=Router();
 const upi=z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{2,256}@[a-z]{2,64}$/);
-const fields={id:true,upiId:true,qrUrl:true,qrPublicId:true,available:true,isActive:true,currentBalance:true} as const;
+const fields={id:true,upiId:true,qrUrl:true,qrPublicId:true,available:true,isActive:true,currentBalance:true,reportedSecurityDeposit:true} as const;
+const depositAmount = z.string().trim().regex(/^\d{1,10}(?:\.\d{1,2})?$/).refine(value => Number(value) > 0);
 async function settings(id:string){
   const agent=await prisma.agent.findUniqueOrThrow({where:{id},select:fields});
   const load=await prisma.addMoneyRequest.aggregate({where:{agentId:id,status:{in:[...outstanding]}},_sum:{amount:true},_count:true});
@@ -37,9 +38,22 @@ async function discard(id:string|null){
 }
 router.patch("/",async(req:AuthRequest,res)=>{
   const agent=req.addMoneyAgent!;
-  const input=z.union([z.object({upiId:upi}).strict(),z.object({available:z.boolean()}).strict()]).safeParse(req.body);
+  const input=z.union([
+    z.object({upiId:upi}).strict(),
+    z.object({available:z.boolean()}).strict(),
+    z.object({reportedSecurityDeposit:depositAmount}).strict(),
+  ]).safeParse(req.body);
   if(!input.success)return res.status(400).json({message:"Invalid payment settings"});
-  if("upiId" in input.data){
+  if ("reportedSecurityDeposit" in input.data) {
+    const { reportedSecurityDeposit } = input.data;
+    await prisma.$transaction(async tx => {
+      await tx.agent.update({where:{id:agent.id},data:{reportedSecurityDeposit}});
+      await tx.auditLog.create({data:{
+        userId:req.user!.userId, action:"SECURITY_DEPOSIT_REPORTED",
+        resource:agent.id, metadata:JSON.stringify({reportedSecurityDeposit}),
+      }});
+    });
+  } else if("upiId" in input.data){
     if(input.data.upiId!==agent.upiId)await discard(await replaceDetails(agent.id,agent.upiId,{upiId:input.data.upiId,qrPublicId:null,qrUrl:null}));
   }else{
     const enabled=input.data.available;

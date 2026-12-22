@@ -86,6 +86,7 @@ model User {
 }
 
 model Agent {
+  reportedSecurityDeposit Decimal? @db.Decimal(12, 2)
   qrUrl String?
   qrPublicId String?
   available Boolean @default(false)
