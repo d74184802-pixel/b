@@ -1,4 +1,4 @@
-export const AVIATOR_BETTING_SECONDS = 8;
+export const AVIATOR_BETTING_SECONDS = 10;
 export const AVIATOR_COOLDOWN_SECONDS = 3;
 export const AVIATOR_MIN_BET = 10;
 export const AVIATOR_MAX_BET = 50_000;

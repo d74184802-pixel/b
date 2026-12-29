@@ -105,8 +105,6 @@ const isRoundNumberConflict = (error: unknown): boolean =>
   (error as { code: string }).code === "P2002";
 
 const allocateBettingRound = async (): Promise<AviatorRoundRecord> => {
-  const now = Date.now();
-
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const roundNumber = await getNextRoundNumber();
 
@@ -116,7 +114,7 @@ const allocateBettingRound = async (): Promise<AviatorRoundRecord> => {
           id: createAviatorRoundId(),
           roundNumber,
           phase: "betting",
-          bettingEndsAt: new Date(now + AVIATOR_BETTING_SECONDS * 1000),
+          bettingEndsAt: new Date(Date.now() + AVIATOR_BETTING_SECONDS * 1000),
         },
       });
 
