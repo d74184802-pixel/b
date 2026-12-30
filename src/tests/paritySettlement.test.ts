@@ -102,7 +102,14 @@ const db = vi.hoisted(() => {
 });
 
 vi.mock("../config/prisma", () => ({ prisma: db.prisma }));
-vi.mock("../socket/socket", () => ({ emitParityChange: db.emit }));
+vi.mock("../socket/socket", () => ({
+  emitParityChange: db.emit,
+  emitTimedChanged: (_game: string, kind: string) => db.emit(kind),
+  emitTimedResult: vi.fn(),
+}));
+vi.mock("../services/timedColorControl.service", () => ({
+  getTimedFollowQueue: vi.fn().mockResolvedValue(false),
+}));
 vi.mock("../middleware/auth.middleware", () => ({ authMiddleware: vi.fn() }));
 vi.mock("../middleware/rateLimit.middleware", () => ({ betRateLimiter: vi.fn() }));
 vi.mock("../services/systemWallet.service", () => ({

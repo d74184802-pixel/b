@@ -25,8 +25,36 @@ import { toPublicRound } from "../utils/aviator/aviatorPresentation";
 
 let io: Server;
 const parityRoom = "parity";
+const timedRoom = (game: "PARITY" | "SAPRE") => `timed:${game}`;
 export const emitParityChange = (kind: "bets" | "control" | "settlement") =>
   io?.to(parityRoom).emit("parity:changed", kind);
+export const emitTimedChanged = (
+  game: "PARITY" | "SAPRE",
+  kind: "bets" | "control" | "settlement"
+) => {
+  io?.to(timedRoom(game)).emit("timed:changed", { game, kind });
+  io?.to(SOCKET_ROOMS.admin).emit("timed:changed", { game, kind });
+  if (game === "PARITY") {
+    emitParityChange(kind);
+  }
+};
+export const emitTimedResult = (payload: {
+  game: "PARITY" | "SAPRE";
+  roundId: string;
+  resultNumber: number;
+  resultColor: string;
+  settledAt: string;
+}) => {
+  io?.to(SOCKET_ROOMS.public).emit("timed:result", payload);
+  io?.to(timedRoom(payload.game)).emit("timed:result", payload);
+  io?.to(SOCKET_ROOMS.admin).emit("timed:result", payload);
+};
+export const emitTimedQueueUpdated = (game: "PARITY" | "SAPRE") => {
+  io?.to(SOCKET_ROOMS.admin).emit("timed:queueUpdated", {
+    game,
+    at: new Date().toISOString(),
+  });
+};
 
 type SocketUser = {
   userId: string;
@@ -95,6 +123,16 @@ export const initializeSocket = (socketIO: Server) => {
   io.on("connection", (socket: Socket) => {
     socket.on("parity:join", () => { if (socket.data.user) void socket.join(parityRoom); });
     socket.on("parity:leave", () => { void socket.leave(parityRoom); });
+    socket.on("timed:join", (game: unknown) => {
+      if (game === "PARITY" || game === "SAPRE") {
+        void socket.join(timedRoom(game));
+      }
+    });
+    socket.on("timed:leave", (game: unknown) => {
+      if (game === "PARITY" || game === "SAPRE") {
+        void socket.leave(timedRoom(game));
+      }
+    });
     socket.emit("round:update", getActiveRoundPayload());
 
     socket.on("wallet", () => {

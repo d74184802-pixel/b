@@ -8,14 +8,20 @@ import {
   recordParityWalletOverride,
   selectParitySettlementOutcome,
 } from "../services/paritySettlement.service";
-import { emitParityChange } from "../socket/socket";
+import {
+  getTimedFollowQueue,
+} from "../services/timedColorControl.service";
+import {
+  emitTimedChanged,
+  emitTimedResult,
+} from "../socket/socket";
 import { z } from "zod";
 import { prisma } from "../config/prisma";
 import { authMiddleware, type AuthRequest } from "../middleware/auth.middleware";
 import { betRateLimiter } from "../middleware/rateLimit.middleware";
 import { getTimedColorRound, type TimedColorGame } from "../services/timedColorSchedule";
-import { outcomeFromNumber, normalizeColor } from "../utils/resultEngine";
-import { choosePatternResult, loadPatternState, getPatternString } from "../services/patternEngine.service";
+import { defaultNumberForColor, outcomeFromColor, outcomeFromNumber, normalizeColor } from "../utils/resultEngine";
+import { choosePatternResult, loadPatternState, getPatternString, readPatternColorAt } from "../services/patternEngine.service";
 import { getMinimumSystemReserve } from "../services/riskAnalysis.service";
 import { calculateWinAmount } from "../services/betSettlement.service";
 import { applyWinFee } from "../utils/winFee";
@@ -42,15 +48,16 @@ router.get("/:game", async (req: AuthRequest, res) => {
   const game: TimedColorGame = res.locals.game;
   const round = await current(game);
   const userId = req.user!.userId;
-  const [paused,manual,results, orders, everyone, user] = await Promise.all([
+  const [paused,manual,followQueueResult,results, orders, everyone, user] = await Promise.all([
     game === "PARITY" && parityPaused(prisma),
-    game === "PARITY" && prisma.timedColorRound.count({where:{id:round.id,resultNumber:{not:null}}}),
+    prisma.timedColorRound.count({where:{id:round.id,resultNumber:{not:null}}}),
+    getTimedFollowQueue(prisma, game),
     prisma.timedColorRound.findMany({ where: { game, status: "SETTLED" }, orderBy: { endsAt: "desc" }, take: 50 }),
     prisma.bet.findMany({ where: { userId, game }, orderBy: { createdAt: "desc" }, take: 50 }),
     prisma.bet.findMany({ where: { roundId: round.id, game }, select: { user: { select: { phone: true } }, userId: true, id: true, amount: true, color: true, number: true, status: true }, orderBy: [{ createdAt: "desc" }, {id:"desc"}], take: game === "PARITY" ? 200 : 50 }),
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { balance: true } }),
   ]);
-  res.set("Cache-Control", "no-store").json({ paused, manual:Boolean(manual), round, results, orders, everyone: everyone.map(({ user, userId: owner, ...order }) => ({ ...order, user: maskPhone(user.phone), isMe: owner === userId })), balance: user.balance, now: Date.now() });
+  res.set("Cache-Control", "no-store").json({ paused, manual:Boolean(manual), followQueueResult, round, results, lastResult: results[0] ?? null, orders, everyone: everyone.map(({ user, userId: owner, ...order }) => ({ ...order, user: maskPhone(user.phone), isMe: owner === userId })), balance: user.balance, now: Date.now() });
 });
 
 const wager = z.object({
@@ -84,7 +91,7 @@ router.post("/:game/bets", betRateLimiter, async (req: AuthRequest, res) => {
       const selection = typeof choice === "number" ? { type: "NUMBER" as const, number: choice } : { type: "COLOR" as const, color: choice };
       await tx.bet.create({ data: { id, userId, game, amount, roundId, winningsStake: debit.winningsStake, ...selection } });
     });
-    if (game === "PARITY") emitParityChange("bets");
+    emitTimedChanged(game, "bets");
     return res.json({ id });
   } catch (error) {
     if (error instanceof WalletOperationError) return res.status(400).json({ message: error.message });
@@ -143,6 +150,8 @@ async function settle(id: string, game: string) {
     await ensureAffordableParityDraw(id);
   }
   const patternConfig = game === "SAPRE" ? await Promise.all([loadPatternState(), getMinimumSystemReserve()]) : null;
+  const followQueue = game === "SAPRE" ? await getTimedFollowQueue(prisma, "SAPRE") : false;
+  let settledOutcome: { number: number; color: string; settledAt: string } | null = null;
   await prisma.$transaction(async tx => {
     const claimed = await tx.timedColorRound.updateMany({ where: { id, status: "OPEN", endsAt: { lte: new Date() } }, data: { status: "SETTLED" } });
     if (!claimed.count) return;
@@ -179,7 +188,12 @@ async function settle(id: string, game: string) {
       }
     } else if (patternConfig && round.game === "SAPRE") {
       const [pattern,reserve] = patternConfig;
-      outcome = choosePatternResult({ family: pattern.family, index: period % getPatternString(pattern.family).length }, history.reverse().map(r => normalizeColor(r.resultColor!)), bets, wallet.balance, reserve);
+      if (followQueue) {
+        const patternColor = readPatternColorAt(pattern.family, period % getPatternString(pattern.family).length);
+        outcome = outcomeFromColor(patternColor, defaultNumberForColor(patternColor));
+      } else {
+        outcome = choosePatternResult({ family: pattern.family, index: period % getPatternString(pattern.family).length }, history.reverse().map(r => normalizeColor(r.resultColor!)), bets, wallet.balance, reserve);
+      }
     } else throw new Error("Awaiting committed draw");
     let delta = 0;
     for (const bet of bets) {
@@ -199,9 +213,22 @@ async function settle(id: string, game: string) {
       delta += bet.amount - netPayout - calculatePlatformFee(bet.amount);
     }
     await adjustSystemWallet(tx, delta, walletGame);
-    await tx.timedColorRound.update({ where: { id }, data: { settledAt: new Date(), resultNumber: outcome.number, resultColor: outcome.color } });
+    const settledAt = new Date();
+    await tx.timedColorRound.update({ where: { id }, data: { settledAt, resultNumber: outcome.number, resultColor: outcome.color } });
+    settledOutcome = { number: outcome.number, color: outcome.color, settledAt: settledAt.toISOString() };
   }, { timeout: 120_000 });
-  if (game === "PARITY") emitParityChange("settlement");
+  if (settledOutcome) {
+    const timedGame = game === "SAPRE" ? "SAPRE" : "PARITY";
+    const published = settledOutcome as { number: number; color: string; settledAt: string };
+    emitTimedResult({
+      game: timedGame,
+      roundId: id,
+      resultNumber: published.number,
+      resultColor: published.color,
+      settledAt: published.settledAt,
+    });
+    emitTimedChanged(timedGame, "settlement");
+  }
 }
 
 export function startTimedGames() {
