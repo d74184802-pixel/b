@@ -12,6 +12,10 @@ import {
   getTimedFollowQueue,
 } from "../services/timedColorControl.service";
 import {
+  ensureTimedFeedForRound,
+  getTimedFeedOrders,
+} from "../services/timedFeed.service";
+import {
   emitTimedChanged,
   emitTimedResult,
 } from "../socket/socket";
@@ -41,6 +45,7 @@ router.param("game", (_req, res, next, value) => {
 async function current(game: TimedColorGame) {
   const { isLocked, ...round } = getTimedColorRound(game, Date.now());
   await prisma.timedColorRound.createMany({ data: [round], skipDuplicates: true });
+  ensureTimedFeedForRound(game, round);
   return { ...round, phase: isLocked ? "locked" : "betting" };
 }
 
@@ -54,10 +59,37 @@ router.get("/:game", async (req: AuthRequest, res) => {
     getTimedFollowQueue(prisma, game),
     prisma.timedColorRound.findMany({ where: { game, status: "SETTLED" }, orderBy: { endsAt: "desc" }, take: 50 }),
     prisma.bet.findMany({ where: { userId, game }, orderBy: { createdAt: "desc" }, take: 50 }),
-    prisma.bet.findMany({ where: { roundId: round.id, game }, select: { user: { select: { phone: true } }, userId: true, id: true, amount: true, color: true, number: true, status: true }, orderBy: [{ createdAt: "desc" }, {id:"desc"}], take: game === "PARITY" ? 200 : 50 }),
+    prisma.bet.findMany({ where: { roundId: round.id, game }, select: { user: { select: { phone: true } }, userId: true, id: true, amount: true, color: true, number: true, status: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, {id:"desc"}], take: 200 }),
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { balance: true } }),
   ]);
-  res.set("Cache-Control", "no-store").json({ paused, manual:Boolean(manual), followQueueResult, round, results, lastResult: results[0] ?? null, orders, everyone: everyone.map(({ user, userId: owner, ...order }) => ({ ...order, user: maskPhone(user.phone), isMe: owner === userId })), balance: user.balance, now: Date.now() });
+  const realEveryone = everyone.map(({ user, userId: owner, createdAt, ...order }) => ({
+    ...order,
+    user: maskPhone(user.phone),
+    isMe: owner === userId,
+    createdAt: createdAt.toISOString(),
+  }));
+  const feedOrders = getTimedFeedOrders(game, round.id).map((order) => ({
+    id: order.id,
+    amount: order.amount,
+    color: order.color,
+    number: order.number,
+    status: order.status,
+    user: order.user,
+    isMe: false,
+    createdAt: order.createdAt,
+  }));
+  res.set("Cache-Control", "no-store").json({
+    paused,
+    manual: Boolean(manual),
+    followQueueResult,
+    round,
+    results,
+    lastResult: results[0] ?? null,
+    orders,
+    everyone: [...realEveryone, ...feedOrders],
+    balance: user.balance,
+    now: Date.now(),
+  });
 });
 
 const wager = z.object({

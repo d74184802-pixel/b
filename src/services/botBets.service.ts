@@ -26,7 +26,9 @@ const BOT_MASKS = [
 ];
 
 const BOT_COLORS = ["RED", "GREEN", "VIOLET"] as const;
-const BOT_AMOUNTS = [10, 20, 50, 100, 250, 500];
+const BOT_AMOUNTS = [
+  50, 100, 150, 200, 250, 300, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000,
+];
 
 const MIN_BOTS_PER_ROUND = 8;
 const MAX_BOTS_PER_ROUND = 16;

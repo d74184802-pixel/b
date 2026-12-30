@@ -110,6 +110,10 @@ vi.mock("../socket/socket", () => ({
 vi.mock("../services/timedColorControl.service", () => ({
   getTimedFollowQueue: vi.fn().mockResolvedValue(false),
 }));
+vi.mock("../services/timedFeed.service", () => ({
+  ensureTimedFeedForRound: vi.fn(),
+  getTimedFeedOrders: vi.fn().mockReturnValue([]),
+}));
 vi.mock("../middleware/auth.middleware", () => ({ authMiddleware: vi.fn() }));
 vi.mock("../middleware/rateLimit.middleware", () => ({ betRateLimiter: vi.fn() }));
 vi.mock("../services/systemWallet.service", () => ({

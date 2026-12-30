@@ -55,6 +55,20 @@ export const emitTimedQueueUpdated = (game: "PARITY" | "SAPRE") => {
     at: new Date().toISOString(),
   });
 };
+export const emitTimedOrder = (order: {
+  id: string;
+  game: "PARITY" | "SAPRE";
+  roundId: string;
+  user: string;
+  isMe: false;
+  amount: number;
+  color: string | null;
+  number: number | null;
+  status: string;
+  createdAt: string;
+}) => {
+  io?.to(timedRoom(order.game)).emit("timed:order", order);
+};
 
 type SocketUser = {
   userId: string;
