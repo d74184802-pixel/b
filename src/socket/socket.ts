@@ -24,6 +24,9 @@ import type { PublicRoundBet } from "../services/roundBetsFeed.service";
 import { toPublicRound } from "../utils/aviator/aviatorPresentation";
 
 let io: Server;
+const parityRoom = "parity";
+export const emitParityChange = (kind: "bets" | "control" | "settlement") =>
+  io?.to(parityRoom).emit("parity:changed", kind);
 
 type SocketUser = {
   userId: string;
@@ -90,6 +93,8 @@ export const initializeSocket = (socketIO: Server) => {
   });
 
   io.on("connection", (socket: Socket) => {
+    socket.on("parity:join", () => { if (socket.data.user) void socket.join(parityRoom); });
+    socket.on("parity:leave", () => { void socket.leave(parityRoom); });
     socket.emit("round:update", getActiveRoundPayload());
 
     socket.on("wallet", () => {

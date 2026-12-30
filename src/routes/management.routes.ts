@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { lockWithdrawalAssignments, withdrawalSwitchKey } from "../services/withdrawalAssignment.service";
 import { adminAgentCommissions } from "../controllers/agentCommissionHistory.controller";
 import { InstantGameType, Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -95,10 +96,29 @@ router.get("/accounts",async(req,res)=>{
   const balances=new Map(profiles.map(p=>[p.userId??p.id,p.currentBalance]));
   res.json(rows.map(row=>({...row,balance:balances.get(row.id)??row.balance})));
 });
+router.put("/accounts/:id/withdrawal-assignment", async (req:AuthRequest,res) => {
+  const input = z.object({enabled:z.boolean()}).strict().safeParse(req.body);
+  if (!input.success) return res.status(400).json({message:"Expected an on/off setting"});
+  const id = String(req.params.id);
+  const {enabled} = input.data;
+  const found = await prisma.$transaction(async tx => {
+    await lockWithdrawalAssignments(tx);
+    const agent = await tx.user.findFirst({where:{id,role:"WITHDRAW_AGENT"},select:{id:true}});
+    if (!agent) return false;
+    const key = withdrawalSwitchKey(id);
+    const value = enabled ? "on" : "off";
+    await tx.appSetting.upsert({where:{key},create:{key,value},update:{value}});
+    await tx.auditLog.create({data:{userId:req.user!.userId,action:"Withdrawal assignment "+value,resource:id}});
+    return true;
+  });
+  if (!found) return res.status(404).json({message:"Withdrawal agent not found"});
+  res.json({enabled});
+});
 router.get("/accounts/:id",async(req,res)=>{
   const id=String(req.params.id);
   const [commissions,referred,recharges,agent]=await Promise.all([prisma.referralCommission.aggregate({where:{referrerId:id},_sum:{commission:true}}),prisma.user.count({where:{referredById:id}}),prisma.addMoneyRequest.aggregate({where:{user:{referredById:id},status:"APPROVED"},_sum:{amount:true}}),prisma.agent.findFirst({where:{OR:[{userId:id},{id}]},select:{currentBalance:true}})]);
-  res.json({commissions:commissions._sum.commission??0,referred,recharges:recharges._sum.amount??0,agentBalance:agent?.currentBalance});
+  const setting=await prisma.appSetting.findUnique({where:{key:withdrawalSwitchKey(id)}});
+  res.set("Cache-Control","private, no-store").json({withdrawalAssignment:setting?.value!=="off",commissions:commissions._sum.commission??0,referred,recharges:recharges._sum.amount??0,agentBalance:agent?.currentBalance});
 });
 router.put("/accounts/:id",async(req:AuthRequest,res)=>{
   const status=z.enum(["ACTIVE","FROZEN","BLOCKED"]).parse(req.body.status);

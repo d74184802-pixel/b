@@ -1,7 +1,14 @@
 import { setWalletMovement } from "../services/walletMovement.service";
 import { maskPhone } from "../utils/maskPhone";
 import { Router } from "express";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
+import { parityPaused } from "../services/parityControl";
+import {
+  calculateParityReferralTotals,
+  recordParityWalletOverride,
+  selectParitySettlementOutcome,
+} from "../services/paritySettlement.service";
+import { emitParityChange } from "../socket/socket";
 import { z } from "zod";
 import { prisma } from "../config/prisma";
 import { authMiddleware, type AuthRequest } from "../middleware/auth.middleware";
@@ -35,13 +42,15 @@ router.get("/:game", async (req: AuthRequest, res) => {
   const game: TimedColorGame = res.locals.game;
   const round = await current(game);
   const userId = req.user!.userId;
-  const [results, orders, everyone, user] = await Promise.all([
+  const [paused,manual,results, orders, everyone, user] = await Promise.all([
+    game === "PARITY" && parityPaused(prisma),
+    game === "PARITY" && prisma.timedColorRound.count({where:{id:round.id,resultNumber:{not:null}}}),
     prisma.timedColorRound.findMany({ where: { game, status: "SETTLED" }, orderBy: { endsAt: "desc" }, take: 50 }),
     prisma.bet.findMany({ where: { userId, game }, orderBy: { createdAt: "desc" }, take: 50 }),
-    prisma.bet.findMany({ where: { roundId: round.id, game }, select: { user: { select: { phone: true } }, userId: true, id: true, amount: true, color: true, number: true, status: true }, orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.bet.findMany({ where: { roundId: round.id, game }, select: { user: { select: { phone: true } }, userId: true, id: true, amount: true, color: true, number: true, status: true }, orderBy: [{ createdAt: "desc" }, {id:"desc"}], take: game === "PARITY" ? 200 : 50 }),
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { balance: true } }),
   ]);
-  res.set("Cache-Control", "no-store").json({ round, results, orders, everyone: everyone.map(({ user, userId: owner, ...order }) => ({ ...order, user: maskPhone(user.phone), isMe: owner === userId })), balance: user.balance, now: Date.now() });
+  res.set("Cache-Control", "no-store").json({ paused, manual:Boolean(manual), round, results, orders, everyone: everyone.map(({ user, userId: owner, ...order }) => ({ ...order, user: maskPhone(user.phone), isMe: owner === userId })), balance: user.balance, now: Date.now() });
 });
 
 const wager = z.object({
@@ -64,6 +73,10 @@ router.post("/:game/bets", betRateLimiter, async (req: AuthRequest, res) => {
         if (old.roundId !== roundId || old.amount !== amount || (old.color ?? old.number) !== choice) throw new WalletOperationError("Order already submitted");
         return;
       }
+      if (game === "PARITY") {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(17422043)`;
+        if (await parityPaused(tx)) throw new WalletOperationError("Parity betting is paused");
+      }
       const open = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "TimedColorRound" WHERE id = ${roundId} AND game = ${game} AND status = 'OPEN' AND "startsAt" <= clock_timestamp() AT TIME ZONE 'UTC' AND "endsAt" > (clock_timestamp() AT TIME ZONE 'UTC') + interval '5 seconds'`;
       if (!open.length) throw new WalletOperationError("Round is closed");
       await setWalletMovement(tx, `${game}_STAKE`, id);
@@ -71,6 +84,7 @@ router.post("/:game/bets", betRateLimiter, async (req: AuthRequest, res) => {
       const selection = typeof choice === "number" ? { type: "NUMBER" as const, number: choice } : { type: "COLOR" as const, color: choice };
       await tx.bet.create({ data: { id, userId, game, amount, roundId, winningsStake: debit.winningsStake, ...selection } });
     });
+    if (game === "PARITY") emitParityChange("bets");
     return res.json({ id });
   } catch (error) {
     if (error instanceof WalletOperationError) return res.status(400).json({ message: error.message });
@@ -78,18 +92,95 @@ router.post("/:game/bets", betRateLimiter, async (req: AuthRequest, res) => {
   }
 });
 
-async function settle(id: string) {
-  const [pattern, reserve] = await Promise.all([loadPatternState(), getMinimumSystemReserve()]);
+async function ensureAffordableParityDraw(id: string) {
+  await prisma.$transaction(async tx => {
+    const [round] = await tx.$queryRaw<{ resultNumber: number | null }[]>`
+      SELECT "resultNumber" FROM "TimedColorRound"
+      WHERE id = ${id} AND game = 'PARITY' AND status = 'OPEN'
+      AND "endsAt" <= clock_timestamp() AT TIME ZONE 'UTC'
+      FOR UPDATE`;
+    if (!round || round.resultNumber === null) return;
+
+    const bets = await tx.bet.findMany({ where: { roundId: id, status: "PENDING" }, orderBy: { userId: "asc" } });
+    if (!bets.length) return;
+
+    const walletId = getSystemWalletId("parity");
+    const [wallet] = await tx.$queryRaw<{ balance: number }[]>`
+      SELECT balance FROM "SystemWallet" WHERE id = ${walletId} FOR UPDATE`;
+    if (!wallet) return;
+
+    const totals = await calculateParityReferralTotals(tx, bets);
+    const selection = selectParitySettlementOutcome({
+      lockedNumber: round.resultNumber,
+      bets,
+      walletBalance: wallet.balance,
+      totalSystemShare: totals.totalSystemShare,
+    });
+    if (!selection.overridden) return;
+
+    // Persist the changed winning result before payout so retries keep it.
+    const updated = await tx.$executeRaw`UPDATE "TimedColorRound"
+      SET "resultNumber" = ${selection.selected.number}::integer, "resultColor" = ${selection.selected.color}
+      WHERE id = ${id} AND game = 'PARITY' AND status = 'OPEN'
+      AND "resultNumber" = ${selection.locked.number}`;
+    if (updated) {
+      await recordParityWalletOverride(tx, id, wallet.balance, totals, selection);
+      console.warn(
+        `[PARITY] Overrode locked result ${selection.locked.number} -> ${selection.selected.number} for ${id} due to insufficient wallet funds`
+      );
+    }
+  });
+}
+
+async function settle(id: string, game: string) {
+  // Commit the draw separately so payout retries cannot redraw the round.
+  if (game === "PARITY") {
+    const draw = outcomeFromNumber(randomInt(10));
+    await prisma.$executeRaw`UPDATE "TimedColorRound"
+      SET "resultNumber" = ${draw.number}::integer, "resultColor" = ${draw.color}
+      WHERE id = ${id} AND game = 'PARITY' AND status = 'OPEN' AND "resultNumber" IS NULL
+      AND "endsAt" <= clock_timestamp() AT TIME ZONE 'UTC'`;
+    await ensureAffordableParityDraw(id);
+  }
+  const patternConfig = game === "SAPRE" ? await Promise.all([loadPatternState(), getMinimumSystemReserve()]) : null;
   await prisma.$transaction(async tx => {
     const claimed = await tx.timedColorRound.updateMany({ where: { id, status: "OPEN", endsAt: { lte: new Date() } }, data: { status: "SETTLED" } });
     if (!claimed.count) return;
     const round = await tx.timedColorRound.findUniqueOrThrow({ where: { id } });
     const walletGame = round.game === "PARITY" ? "parity" : "sapre";
+    const walletId = getSystemWalletId(walletGame);
     const history = await tx.timedColorRound.findMany({ where: { game: round.game, status: "SETTLED", resultColor: { not: null }, endsAt: { lt: round.endsAt } }, orderBy: { endsAt: "desc" }, take: 20 });
-    const wallet = await tx.systemWallet.findUniqueOrThrow({ where: { id: getSystemWalletId(walletGame) } });
     const bets = await tx.bet.findMany({ where: { roundId: id, status: "PENDING" }, orderBy: { userId: "asc" } });
+    const wallet =
+      round.game === "PARITY" && bets.length > 0
+        ? (await tx.$queryRaw<{ balance: number }[]>`SELECT balance FROM "SystemWallet" WHERE id = ${walletId} FOR UPDATE`)[0] ??
+          await tx.systemWallet.findUniqueOrThrow({ where: { id: walletId } })
+        : await tx.systemWallet.findUniqueOrThrow({ where: { id: walletId } });
     const period = Number(id.split("-")[1]);
-    const outcome = round.resultNumber !== null ? outcomeFromNumber(round.resultNumber) : choosePatternResult({ family: pattern.family, index: period % getPatternString(pattern.family).length }, history.reverse().map(r => normalizeColor(r.resultColor!)), bets, wallet.balance, reserve);
+    let outcome;
+    if (round.resultNumber !== null) {
+      if (round.game === "PARITY" && bets.length > 0) {
+        const totals = await calculateParityReferralTotals(tx, bets);
+        const selection = selectParitySettlementOutcome({
+          lockedNumber: round.resultNumber,
+          bets,
+          walletBalance: wallet.balance,
+          totalSystemShare: totals.totalSystemShare,
+        });
+        if (selection.overridden) {
+          await recordParityWalletOverride(tx, id, wallet.balance, totals, selection);
+          console.warn(
+            `[PARITY] Overrode locked result ${selection.locked.number} -> ${selection.selected.number} for ${id} during settlement due to insufficient wallet funds`
+          );
+        }
+        outcome = selection.outcome;
+      } else {
+        outcome = outcomeFromNumber(round.resultNumber);
+      }
+    } else if (patternConfig && round.game === "SAPRE") {
+      const [pattern,reserve] = patternConfig;
+      outcome = choosePatternResult({ family: pattern.family, index: period % getPatternString(pattern.family).length }, history.reverse().map(r => normalizeColor(r.resultColor!)), bets, wallet.balance, reserve);
+    } else throw new Error("Awaiting committed draw");
     let delta = 0;
     for (const bet of bets) {
       const { netPayout } = applyWinFee(calculateWinAmount(bet, outcome));
@@ -110,6 +201,7 @@ async function settle(id: string) {
     await adjustSystemWallet(tx, delta, walletGame);
     await tx.timedColorRound.update({ where: { id }, data: { settledAt: new Date(), resultNumber: outcome.number, resultColor: outcome.color } });
   }, { timeout: 120_000 });
+  if (game === "PARITY") emitParityChange("settlement");
 }
 
 export function startTimedGames() {
@@ -119,8 +211,16 @@ export function startTimedGames() {
     running = true;
     try {
       await Promise.all(games.map(current));
-      const due = await prisma.timedColorRound.findMany({ where: { status: "OPEN", endsAt: { lte: new Date() } }, orderBy: { endsAt: "asc" }, take: 20 });
-      for (const round of due) await settle(round.id);
+      // Retry every unpaid round on each pass, including when more than 20 are pending.
+      const due = await prisma.timedColorRound.findMany({
+        where: { status: "OPEN", endsAt: { lte: new Date() } },
+        orderBy: [{ endsAt: "asc" }, { id: "asc" }],
+        select: { id: true, game: true },
+      });
+      for (const round of due) {
+        try { await settle(round.id,round.game); }
+        catch (error) { console.error("Settlement pending",round.id,error); }
+      }
     } catch (error) {
       console.error("Timed round worker failed", error);
     } finally { running = false; }

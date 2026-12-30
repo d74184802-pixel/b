@@ -197,6 +197,28 @@ model Bet {
   @@index([game, roundId, status])
 }
 
+model ParityDemoRound {
+  @@ignore
+  period Int @id
+  automatic Int
+  overrideNumber Int?
+  revision Int @default(0)
+  bets ParityDemoBet[]
+}
+
+model ParityDemoBet {
+  @@ignore
+  id String @id
+  userId String
+  period Int
+  choice String
+  points Int
+  createdAt DateTime @default(now())
+  round ParityDemoRound @relation(fields:[period],references:[period])
+  @@index([userId,period])
+  @@index([period,createdAt])
+}
+
 model TimedColorRound {
   id           String   @id
   game         String
