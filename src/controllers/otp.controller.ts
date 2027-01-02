@@ -1,5 +1,6 @@
 import { setWalletMovement } from "../services/walletMovement.service";
 import { deliverToken } from "../utils/security/browserSession";
+import { consentFields, recordRegistrationConsent } from "../services/registrationConsent";
 import { Response } from "express";
 import bcrypt from "bcrypt";
 import { OtpType, Role } from "@prisma/client";
@@ -139,7 +140,7 @@ export const sendRegistrationOtp = async (req: AuthRequest, res: Response) => {
 export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => {
   try {
     const parsed = registrationDataSchema
-      .extend({ otp: otpSchema })
+      .extend({ otp: otpSchema, ...consentFields })
       .safeParse(req.body);
 
     if (!parsed.success) {
@@ -199,6 +200,7 @@ export const verifyRegistrationOtp = async (req: AuthRequest, res: Response) => 
         },
       });
 
+      await recordRegistrationConsent(tx, created.id);
       return created;
     });
 

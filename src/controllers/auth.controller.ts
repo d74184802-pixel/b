@@ -1,5 +1,6 @@
 import { assignedSuperAdmin, verifySuperPasscode } from "../services/superAdmin.service";
 import { setWalletMovement } from "../services/walletMovement.service";
+import { consentFields, recordRegistrationConsent } from "../services/registrationConsent";
 import { identify } from "../services/rewards";
 import { deliverToken, clearBrowserSession } from "../utils/security/browserSession";
 import { Request, Response } from "express";
@@ -35,6 +36,7 @@ const phoneSchema = z
   .transform((value) => normalizePhone(value));
 
 const registerSchema = z.object({
+  ...consentFields,
   name: z.string().min(1, "Name is required"),
   phone: phoneSchema,
   password: passwordSchema,
@@ -106,6 +108,7 @@ export const register = async (req: Request, res: Response) => {
       });
 
       await identify(tx,created.id,req);
+      await recordRegistrationConsent(tx, created.id);
       return created;
     });
 
