@@ -24,6 +24,7 @@ import type { PublicRoundBet } from "../services/roundBetsFeed.service";
 import { toPublicRound } from "../utils/aviator/aviatorPresentation";
 
 let io: Server;
+export const emitRewardSettingsChanged = () => io?.emit("rewards:changed");
 const parityRoom = "parity";
 const timedRoom = (game: "PARITY" | "SAPRE") => `timed:${game}`;
 export const emitParityChange = (kind: "bets" | "control" | "settlement") =>

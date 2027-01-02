@@ -15,12 +15,15 @@ it("resets at IST midnight, resets missed streaks and restarts after day seven",
 });
 it("validates budgets and does not reuse earlier play",()=>{
   expect(settingsSchema.safeParse(defaults).success).toBe(true);
-  expect(settingsSchema.safeParse({...defaults,max:11}).success).toBe(false);
+  expect(settingsSchema.safeParse({...defaults,max:4}).success).toBe(false);
+  expect(settingsSchema.safeParse({...defaults,max:11}).success).toBe(true);
+  expect(settingsSchema.safeParse({...defaults,daily:defaults.daily.map(t=>({...t,amount:25}))}).success).toBe(false);
   expect(outstanding([{at:1,paise:-10000},{at:2,paise:150},{at:3,paise:-100},{at:4,paise:300}])).toBe(3.5);
 });
 
 vi.mock("../middleware/auth.middleware",()=>({authMiddleware:(req:Request,_res:Response,next:NextFunction)=>{
-  Object.assign(req,{user:{userId:"tester",role:"USER"}});next();
+  const admin=req.get("x-test-role")==="admin";
+  Object.assign(req,{user:{userId:"tester",role:admin?"ADMIN":"USER",adminVerified:admin}});next();
 }}));
 
 it.skipIf(process.env.DATABASE_URL!=="postgresql://reward_test@127.0.0.1:57439/postgres")("checks claims with PostgreSQL",async()=>{
@@ -45,13 +48,20 @@ it.skipIf(process.env.DATABASE_URL!=="postgresql://reward_test@127.0.0.1:57439/p
     expect((await claim("check")).status).toBe(409);
     await prisma.agent.create({data:{id:"agent",name:"test",phone:"9000000001",upiId:"test@local"}});
     await prisma.addMoneyRequest.create({data:{userId:"tester",agentId:"agent",amount:250,status:"APPROVED",requestId:"r"}});
+    const save=(plan:typeof defaults)=>fetch(url+"/admin",{method:"PUT",headers:{"Content-Type":"application/json","x-test-role":"admin"},body:JSON.stringify(plan)});
+    await prisma.appSetting.create({data:{key:"reward-settings-v1",value:JSON.stringify({...defaults,minimum:100,days:[1,1,2,2,3,3],taskMultiplier:2})}});
+    expect((await (await fetch(url)).json()).config).toMatchObject({minimum:250,days:[3,3,5,5,7,7],taskMultiplier:2});
+    expect((await save({...defaults,minimum:300,days:[4,3,5,5,7,7]})).status).toBe(200);
+    expect(await (await fetch(url)).json()).toMatchObject({depositRequired:true,config:{minimum:300,days:[4,3,5,5,7,7]}});
+    expect((await claim("check")).status).toBe(409);
+    expect((await save(defaults)).status).toBe(200);
     const results=await Promise.all([claim("check"),claim("check")]);
     expect(results.map(r=>r.status).sort()).toEqual([200,409]);
     expect((await claim("starter0")).status).toBe(200);
     expect((await claim("starter0")).status).toBe(409);
     await prisma.bet.createMany({data:["RED","GREEN","RED"].map((color,i)=>({color,userId:"tester",roundId:i===2?"other":"same",type:"COLOR" as const,status:"LOSS",amount:200}))});
     const state=await (await fetch(url)).json();
-    expect(state).toMatchObject({daily:200,balance:16,pocket:16,due:0});
+    expect(state).toMatchObject({daily:200,balance:18,pocket:18,due:0});
     expect((await claim("daily0")).status).toBe(200);
     await prisma.user.update({where:{id:"tester"},data:{balance:2}});
     const user=await prisma.user.update({where:{id:"tester"},data:{balance:102}});

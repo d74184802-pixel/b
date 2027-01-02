@@ -2,13 +2,13 @@ import { Prisma } from "@prisma/client";
 import type {Request} from "express";
 import {createHmac} from "node:crypto";
 import {env} from "../config/env";
-import {defaults,settingsSchema,istDay,midnight,streakDay,outstanding,inRewardWindow} from "./rewardRules";
+import {defaults,readPlan,istDay,midnight,streakDay,outstanding,inRewardWindow} from "./rewardRules";
 
 type Db = Prisma.TransactionClient;
 export const configKey="reward-settings-v1";
 export async function settings(tx:Db) {
   const row=await tx.appSetting.findUnique({where:{key:configKey}});
-  return row ? settingsSchema.parse(JSON.parse(row.value)) : defaults;
+  return row ? readPlan(row.value) : defaults;
 }
 
 export async function identify(tx:Db,userId:string,req:Request,claim=false) {

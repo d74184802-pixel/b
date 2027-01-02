@@ -1,5 +1,6 @@
 import { adminMiddleware } from "../middleware/admin.middleware";
 import { Router } from "express";
+import { emitRewardSettingsChanged } from "../socket/socket";
 import { randomInt } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
@@ -15,11 +16,12 @@ rewardAdmin.get("/",async (_req,res)=>res.json(await settings(prisma)));
 rewardAdmin.put("/",async(req:AuthRequest,res)=>{
   const parsed=settingsSchema.safeParse(req.body);
   if(!parsed.success) return res.status(400).json({message:parsed.error.issues[0].message});
-  const value=JSON.stringify(parsed.data);
+  const value=JSON.stringify({...parsed.data,checkInRevision:2});
   await prisma.$transaction(async tx=>{
     await tx.appSetting.upsert({where:{key:configKey},create:{key:configKey,value},update:{value}});
     await tx.auditLog.create({data:{userId:req.user!.userId,action:"REWARD_SETTINGS",metadata:value}});
   });
+  emitRewardSettingsChanged();
   res.json(parsed.data);
 });
 
@@ -47,10 +49,7 @@ rewards.post("/claim",async(req:AuthRequest,res)=>{
         if(!config.enabled || state.checkPaid.some(c=>c.day===day)) throw new Refused("Check-in unavailable or already claimed.");
         if(state.depositRequired) throw new Refused("Complete your first recharge of ₹"+config.minimum+"+ to unlock Daily Check-In rewards.");
         if(day===7 && state.cycleVolume<50) throw new Refused("Complete ₹50 of valid play during this streak.");
-        const max=Math.min(config.max,22-state.paidWeek);
-        if(day===7 && max<config.min) throw new Refused("Weekly reward cap reached.");
-        amount=day===7?randomInt(config.min,max+1):config.days[day-1];
-        if(amount+state.paidWeek>22) throw new Refused("Weekly reward cap reached.");
+        amount=day===7?randomInt(config.min,config.max+1):config.days[day-1];
         period=today;
         streak=day;
       } else {

@@ -18,18 +18,24 @@ export const settingsSchema = z.object({
   checkMultiplier:multiplier, taskMultiplier:multiplier,
   daily:z.array(task).length(4), starter:z.array(task).length(3),
   referral:z.object({enabled:z.boolean(),amount}),
-}).refine(s=>s.min<=s.max && s.days.reduce((a,b)=>a+b,0)+s.max<=22 &&
-  s.days.reduce((a,b)=>a+b,0)+s.min>=17 &&
-  s.daily.reduce((a,t)=>a+t.amount,0)<=96 &&
-  s.daily.every((t,i)=>!i || t.target>s.daily[i-1].target),
-  "Check the ₹17–22 weekly range, ascending targets and ₹96 daily limit");
+}).refine(s=>s.min<=s.max, "Day 7 minimum cannot exceed the maximum")
+  .refine(s=>s.daily.reduce((a,t)=>a+t.amount,0)<=96, "Daily task rewards cannot exceed ₹96")
+  .refine(s=>s.daily.every((t,i)=>!i || t.target>s.daily[i-1].target), "Daily targets must increase at each tier");
 export const defaults:z.infer<typeof settingsSchema> = {
-  enabled:true, requireDeposit:true, minimum:100, days:[1,1,2,2,3,3], min:5,max:10,
+  enabled:true, requireDeposit:true, minimum:250, days:[3,3,5,5,7,7], min:5,max:10,
   checkMultiplier:1.5, taskMultiplier:1.5,
   daily:[200,500,1500,5000].map((target,i)=>({target,amount:[3,8,20,65][i],enabled:true})),
   starter:[100,1,10].map((target,i)=>({target,amount:[15,5,5][i],enabled:true})),
   referral:{enabled:true,amount:150},
 };
+
+export function readPlan(value:string) {
+  const stored=JSON.parse(value);
+  const plan=settingsSchema.parse(stored);
+  if(stored.checkInRevision===2) return plan;
+  // Upgrade legacy check-in values without resetting unrelated admin settings.
+  return {...plan,days:defaults.days,minimum:defaults.minimum,min:defaults.min,max:defaults.max};
+}
 
 export function streakDay(today:number, last?:{period:number;streak:number}) {
   if (!last) return 1;
