@@ -76,8 +76,10 @@ router.get("/referral/history", authMiddleware, async (req: AuthRequest, res) =>
   const dayMs = 86400000;
   const istOffset = 330 * 60000;
   const start = Math.floor((Date.now() + istOffset) / dayMs) * dayMs - istOffset;
-  const [total, today, rows, commissions, rewards] = await prisma.$transaction([
+  const [total, second, third, today, rows, commissions, rewards] = await prisma.$transaction([
     prisma.user.count({ where }),
+    prisma.user.count({ where: { referredBy: where } }),
+    prisma.user.count({ where: { referredBy: { referredBy: where } } }),
     prisma.user.count({ where: { ...where, createdAt: { gte: new Date(start), lt: new Date(start + dayMs) } } }),
     prisma.user.findMany({
       where: { ...where, publicId: { lt: before } },
@@ -92,7 +94,11 @@ router.get("/referral/history", authMiddleware, async (req: AuthRequest, res) =>
   ], { isolationLevel: "RepeatableRead" });
   const totalEarnings = Math.round(((commissions._sum.commission ?? 0) + rewards[0].amount) * 100) / 100;
   const entries = rows.slice(0, 20);
-  res.set("Cache-Control", "private, no-store").json({ total, today, totalEarnings, entries, next: rows.length > 20 ? entries[19].publicId : null });
+  res.set("Cache-Control", "private, no-store").json({
+    total, today, totalEarnings, entries, next: rows.length > 20 ? entries[19].publicId : null,
+    membersByLevel: { level1: total, level2: second, level3: third },
+    depositRewards: Math.round(rewards[0].amount * 100) / 100,
+  });
 });
 router.get("/referral", authMiddleware, getReferralInfo);
 
