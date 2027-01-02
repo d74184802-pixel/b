@@ -1,5 +1,6 @@
 import { assignedSuperAdmin, verifySuperPasscode } from "../services/superAdmin.service";
 import { setWalletMovement } from "../services/walletMovement.service";
+import { identify } from "../services/rewards";
 import { deliverToken, clearBrowserSession } from "../utils/security/browserSession";
 import { Request, Response } from "express";
 import bcrypt from "bcrypt";
@@ -104,6 +105,7 @@ export const register = async (req: Request, res: Response) => {
         },
       });
 
+      await identify(tx,created.id,req);
       return created;
     });
 
@@ -171,6 +173,7 @@ export const login = async (req: Request, res: Response) => {
     });
 
     await logLoginAttempt(req, phone, true, user.id);
+    await identify(prisma,user.id,req);
 
     res.json({
       token: deliverToken(req, res, token),

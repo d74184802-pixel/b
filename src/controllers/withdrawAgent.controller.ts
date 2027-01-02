@@ -214,7 +214,7 @@ export const rejectWithdrawalRequest = async (
       await setWalletMovement(tx, "WITHDRAWAL_REFUND", requestId);
       await tx.user.update({
         where: { id: current.userId },
-        data: { balance: { increment: current.amount }, withdrawableWinnings: { increment: current.winningsDebited } },
+        data: { balance: { increment: current.amount }, withdrawableWinnings: { increment: current.winningsDebited }, rewardPocket:{increment:current.rewardDebited} },
       });
 
       return tx.withdrawalRequest.findUniqueOrThrow({

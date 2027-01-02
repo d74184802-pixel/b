@@ -1,5 +1,6 @@
 import { setWalletMovement } from "./walletMovement.service";
 import { Prisma, Role } from "@prisma/client";
+import { availableReward, related, settings } from "./rewards";
 import { prisma } from "../config/prisma";
 import {
   getReferralEarningsSummary,
@@ -99,11 +100,11 @@ export const getWithdrawalPlayRequirement = async (userId: string) => {
       where: { userId, status: "APPROVED", amount: { gte: MIN_WITHDRAWAL_RECHARGE } },
       select: { id: true },
     }),
-    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { withdrawableWinnings: true } }),
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { withdrawableWinnings: true, rewardPocket:true } }),
   ]);
 
   return {
-    withdrawableWinnings: user.withdrawableWinnings,
+    withdrawableWinnings: user.withdrawableWinnings + await availableReward(prisma,userId,user.rewardPocket),
     minRechargeAmount: MIN_WITHDRAWAL_RECHARGE,
     hasQualifyingRecharge: Boolean(recharge),
     minPlayAmount: MIN_PLAY_AMOUNT_FOR_WITHDRAWAL,
@@ -134,7 +135,8 @@ export const getReferralStatus = async (userId: string) => {
 
   const canInviteOthers = canUserInviteViaReferral(user.role);
   const referredUserCount = user._count.referrals;
-  const earnings = await getReferralEarningsSummary(userId);
+  const [earnings,plan] = await Promise.all([getReferralEarningsSummary(userId),settings(prisma)]);
+  const bonus=plan.referral.enabled?plan.referral.amount:0;
 
   return {
     referralCode: user.referralCode,
@@ -146,8 +148,8 @@ export const getReferralStatus = async (userId: string) => {
     signupBonus: REFERRAL_SIGNUP_BONUS,
     signupPlan: REFERRAL_SIGNUP_PLAN,
     receivedSignupBonus: user.referredById ? REFERRAL_SIGNUP_BONUS : 0,
-    referrerBonus: REFERRAL_REFERRER_BONUS,
-    referrerPlan: REFERRAL_REFERRER_PLAN,
+    referrerBonus: bonus,
+    referrerPlan: {referrerBonus:bonus,description:bonus?"Earn ₹"+bonus+" after a qualifying first deposit.":"Referral bonus paused."},
     commissionPlan: REFERRAL_COMMISSION_PLAN,
     earnings,
   };
@@ -165,17 +167,22 @@ export async function payFirstDepositReferral(
     data: { referralRewardPending: false },
   });
   if (!claim.count) return;
+  const {referral}=await settings(tx);
+  if(!referral.enabled || await related(tx,inviteeId,referrerId)) {
+    await tx.auditLog.create({data:{userId:referrerId,action:"REFERRAL_REWARD_BLOCKED",resource:depositId}});
+    return;
+  }
   await setWalletMovement(tx, "FIRST_DEPOSIT_REFERRAL_REWARD", depositId);
   await tx.user.update({
     where: { id: referrerId },
-    data: { balance: { increment: REFERRAL_REFERRER_BONUS } },
+    data: { balance: { increment: referral.amount } },
   });
   await tx.auditLog.create({
     data: {
       userId: referrerId,
       action: "FIRST_DEPOSIT_REFERRAL_REWARD",
       resource: depositId,
-      metadata: JSON.stringify({ inviteeId, amount: REFERRAL_REFERRER_BONUS }),
+      metadata: JSON.stringify({ inviteeId, amount: referral.amount }),
     },
   });
 }

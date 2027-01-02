@@ -1,5 +1,6 @@
 import {paymentAdmin} from "./paymentSettings.routes";
 import management from "./management.routes";
+import { rewardAdmin } from "./rewards.routes";
 import timedResults from "./adminTimedResults.routes";
 import express from "express";
 
@@ -41,6 +42,7 @@ import {
 const router = express.Router();
 
 router.use(adminMiddleware, adminAuditMiddleware);
+router.use("/rewards", rewardAdmin);
 
 router.get("/access", (_req, res) => res.set("Cache-Control", "no-store").sendStatus(204));
 router.use("/timed-results", timedResults);

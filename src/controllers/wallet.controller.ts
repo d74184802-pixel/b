@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { selectWithdrawalAgent } from "../services/withdrawalAssignment.service";
 import { setWalletMovement } from "../services/walletMovement.service";
+import { availableReward } from "../services/rewards";
 import { Response } from "express";
 import { Role } from "@prisma/client";
 import { z } from "zod";
@@ -173,11 +174,17 @@ export const createWithdrawalRequest = async (
       if (await tx.withdrawalRequest.count({where:{userId,status:"PENDING"}})) {
         throw new WalletOperationError("You already have a pending withdrawal request");
       }
+      const account=await tx.user.findUniqueOrThrow({where:{id:userId},select:{rewardPocket:true,withdrawableWinnings:true}});
+      const rewardDebited=Math.max(0,Math.round((amount-account.withdrawableWinnings)*100)/100);
+      if(rewardDebited>0 && rewardDebited>await availableReward(tx,userId,account.rewardPocket)) {
+        throw new WalletOperationError("Exceeds available winnings and unlocked rewards. Rewards require turnover and 11 AM–7 PM IST.");
+      }
+      const winningsDebited=Math.round((amount-rewardDebited)*100)/100;
       const movementReference = randomUUID();
       await setWalletMovement(tx, "WITHDRAWAL_RESERVED", movementReference);
       const reserved = await tx.user.updateMany({
-        where: { id: userId, withdrawableWinnings: { gte: amount }, balance: { gte: amount } },
-        data: { withdrawableWinnings: { decrement: amount }, balance: { decrement: amount } },
+        where: { id: userId, withdrawableWinnings: { gte: winningsDebited }, rewardPocket:{gte:rewardDebited}, balance: { gte: amount } },
+        data: { withdrawableWinnings: { decrement: winningsDebited }, rewardPocket:{decrement:rewardDebited}, balance: { decrement: amount } },
       });
       if (!reserved.count) throw new WalletOperationError("Amount exceeds available game winnings");
       const debited = await tx.user.findUniqueOrThrow({where:{id:userId},select:{balance:true}});
@@ -191,7 +198,7 @@ export const createWithdrawalRequest = async (
           id: movementReference,
           userId,
           balanceAfter: debited.balance,
-          winningsDebited: amount,
+          winningsDebited, rewardDebited,
           withdrawalAgentId,
           amount,
           upiId,
@@ -243,7 +250,7 @@ export const cancelWithdrawalRequest = async (req: AuthRequest, res: Response) =
       const [request] = await tx.withdrawalRequest.updateManyAndReturn({
         where: { id, userId, status: "PENDING", paymentConfirmed: false },
         data: { status: "CANCELLED" },
-        select: { amount: true, winningsDebited: true },
+        select: { amount: true, winningsDebited: true, rewardDebited:true },
       });
       if (!request) return null;
 
@@ -253,6 +260,7 @@ export const cancelWithdrawalRequest = async (req: AuthRequest, res: Response) =
         data: {
           balance: { increment: request.amount },
           withdrawableWinnings: { increment: request.winningsDebited },
+          rewardPocket: { increment: request.rewardDebited },
         },
         select: { balance: true },
       });
